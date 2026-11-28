@@ -4955,7 +4955,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v341';
+      var APP_VERSION = 'v342';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -24816,7 +24816,16 @@
          opens this popup with them instead of toasting into the
          void. A successful save stays quiet, exactly as before.
          The probe is run on demand from the Download Check button
-         under the Summary tab's download buttons. */
+         under the Summary tab's download buttons.
+         v342 adds the Download-root test the owner asked for
+         ("check whether it works in /storage/emulated/0/Download/
+         itself"): after the CricCast-folder test, the probe stats
+         the Download root and writes a tiny test file DIRECTLY
+         into it — no subfolder — then deletes it again, so the
+         verdict can separate "Download itself refuses writes"
+         from "only the CricCast subfolder step is blocked". The
+         root test is probe-only; real downloads still target
+         Download/CricCast and nowhere else (v340). */
       function dlErrText(err){
         var parts = [];
         try {
@@ -24888,6 +24897,91 @@
             : 'A browser has no Filesystem plugin — downloads there use the browser download, which works.', false);
           return;
         }
+        /* v342 — DOWNLOAD-ROOT TEST. The owner's question: does
+           saving work in /storage/emulated/0/Download/ itself,
+           with no CricCast subfolder in between? The v341 probe
+           proved the folder step AND the save into the folder
+           both fail on his phone with OS-PLUG-FILE-0011, but it
+           never tested Download itself, so it could not say
+           whether the block is the subfolder or the whole
+           Download folder. This step stats the Download root,
+           then writes a tiny test file DIRECTLY into it (a path
+           with no folder part) and deletes it again in the same
+           run — probe-only; real downloads still go to
+           Download/CricCast only (v340 rule unchanged). It runs
+           after the CricCast test either way, and pushes the
+           final verdict:
+             - CricCast save worked → saving works (as before);
+             - root write OK but CricCast failed → only creating
+               / writing the CricCast subfolder is blocked;
+             - root write failed too → the plugin cannot write
+               into Download at all on this phone. */
+        var stepRootTest = function(criccastOk){
+          var finish = function(rootOk, rootErr){
+            if (criccastOk){
+              push('Verdict', 'Saving works on this device — a real download lands in the ' + dlDirLabel('DOWNLOADS') + ' the same way. If a real download still fails, its own error now appears on this screen too.', true);
+            } else if (rootOk){
+              push('Verdict', 'Writing into Download itself WORKS — a test file written straight into /storage/emulated/0/Download/ landed fine (and was deleted again). Only the CricCast subfolder is blocked: the plugin cannot create or write Download/CricCast on this phone. Real downloads still target Download/CricCast only, so they keep failing until the subfolder step is fixed inside the app itself.', false);
+            } else {
+              push('Verdict', 'Writing into Download itself FAILS too' + (rootErr ? ' — ' + rootErr : '') + '. So the plugin cannot write into /storage/emulated/0/Download/ at all on this phone; the CricCast subfolder is not the only problem. The test files were not saved anywhere else.', false);
+            }
+          };
+          var doWrite = function(){
+            var rname = 'CricCast-download-root-test.txt';
+            var rdata = 'CricCast Download-root test — ' + new Date().toISOString();
+            var wp;
+            try { wp = FS.writeFile({ path: rname, data: rdata, directory: 'DOWNLOADS', encoding: 'utf8' }); }
+            catch(e){
+              push('Test save → Download (root)', 'Threw at once: ' + dlErrText(e), false);
+              finish(false, dlErrText(e));
+              return;
+            }
+            dlProbeWithTimeout(wp, 10000).then(function(res){
+              var uri = '';
+              try { uri = (res && (res.uri || res.path)) || ''; } catch(e){}
+              push('Test save → Download (root)', 'Saved' + (uri ? ' — ' + uri : ''), true);
+              var doneRoot = function(){ finish(true, ''); };
+              /* The root test file is deleted again in the same
+                 run — it was only ever a probe, never a download. */
+              try {
+                if (typeof FS.deleteFile === 'function'){
+                  Promise.resolve(FS.deleteFile({ path: rname, directory: 'DOWNLOADS' })).then(function(){
+                    push('Root test file cleanup', 'Deleted', true);
+                    doneRoot();
+                  }, function(e2){
+                    push('Root test file cleanup', 'Could not delete: ' + dlErrText(e2));
+                    doneRoot();
+                  });
+                  return;
+                }
+              } catch(e){}
+              doneRoot();
+            }).catch(function(err){
+              push('Test save → Download (root)', 'FAILED: ' + dlErrText(err), false);
+              finish(false, dlErrText(err));
+            });
+          };
+          /* First: can the plugin even see the Download root
+             itself? A stat failure here is reported, but the
+             write below is the real check either way. */
+          if (typeof FS.stat === 'function'){
+            var sp;
+            try { sp = FS.stat({ path: '', directory: 'DOWNLOADS' }); }
+            catch(e){ push('Download root (stat)', 'Threw at once: ' + dlErrText(e), false); doWrite(); return; }
+            dlProbeWithTimeout(sp, 10000).then(function(st){
+              var t = '';
+              try { t = String((st && st.type) || ''); } catch(e){}
+              push('Download root (stat)', 'Reachable' + (t ? ' — type: ' + t : ''), true);
+              doWrite();
+            }, function(e2){
+              push('Download root (stat)', 'FAILED: ' + dlErrText(e2) + ' — the write test below is the real check', false);
+              doWrite();
+            });
+          } else {
+            push('Download root (stat)', 'The plugin has no stat function — the write test below is the real check.');
+            doWrite();
+          }
+        };
         var stepWrite = function(){
           if (typeof FS.writeFile !== 'function'){
             push('Verdict', 'The plugin is reachable but has no save function, so downloads cannot go through it.', false);
@@ -24901,7 +24995,12 @@
              that same folder, and nowhere else. */
           var tryDirAt = function(i){
             if (i >= DL_DIRS.length){
-              push('Verdict', 'The test file could not be saved in Download/CricCast — and it was not saved anywhere else. The error above is the real reason downloads fail inside the app.', false);
+              /* v342: no verdict yet — the Download-root test
+                 runs first, so the verdict it pushes can say
+                 whether Download itself or only the CricCast
+                 subfolder is blocked. The CricCast failure
+                 lines above stay as this step's record. */
+              stepRootTest(false);
               return;
             }
             var dir = DL_DIRS[i];
@@ -24927,7 +25026,10 @@
                 var uri = '';
                 try { uri = (res && (res.uri || res.path)) || ''; } catch(e){}
                 push('Test save → ' + dir, 'Saved' + (uri ? ' — ' + uri : ''), true);
-                var verdict = function(){ push('Verdict', 'Saving works on this device — a real download lands in the ' + dlDirLabel(dir) + ' the same way. If a real download still fails, its own error now appears on this screen too.', true); };
+                /* v342: the verdict itself is pushed by
+                   stepRootTest, once the Download-root test has
+                   also run. */
+                var verdict = function(){ stepRootTest(true); };
                 /* Clean the test file back up; a cleanup failure is
                    reported but does not change the verdict. */
                 try {
