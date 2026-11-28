@@ -4955,7 +4955,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v342';
+      var APP_VERSION = 'v343';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -24679,7 +24679,24 @@
          pretending: the file was not saved, and the same download
          works from the phone's browser. Downloads are downloads:
          no step opens a share sheet — the file goes straight onto
-         the device. */
+         the device.
+         v343 — THE NATIVE (MediaStore) SAVE. The v342 probe proved
+         the Filesystem plugin cannot write into Download AT ALL on
+         the owner's phone (the Download-root write fails too, same
+         OS-PLUG-FILE-0011), so no web-side change could fix it.
+         APK v1.4 therefore carries a native plugin,
+         CricCastDownloader, which writes through Android's own
+         MediaStore into Download/CricCast. deliverFile now prefers
+         it whenever the app build carries it: saveFile({ fileName,
+         base64, mimeType }) writes the file and returns the ACTUAL
+         stored name (MediaStore suffixes a duplicate name), and
+         that actual name and path are what the receipt shows. If
+         the native call fails, the Filesystem flow below runs as
+         the fallback, and a total failure names BOTH errors — the
+         folder is never claimed when the native save failed. On
+         the old APK (no such plugin) nothing changes: the
+         Filesystem flow runs exactly as in v342. Still one folder
+         only — Download/CricCast — on every path. */
       function blobToBase64(blob, cb){
         var r = new FileReader();
         r.onload = function(){ var s = String(r.result || ''); var i = s.indexOf(','); cb(i > -1 ? s.slice(i + 1) : s); };
@@ -24825,7 +24842,16 @@
          verdict can separate "Download itself refuses writes"
          from "only the CricCast subfolder step is blocked". The
          root test is probe-only; real downloads still target
-         Download/CricCast and nowhere else (v340). */
+         Download/CricCast and nowhere else (v340).
+         v343: the probe also reports the native MediaStore
+         plugin (CricCastDownloader, APK v1.4+) and, when it is
+         present, tests it FIRST with a tiny text save into
+         Download/CricCast, showing the actual stored path the
+         plugin returns. The native plugin has no delete, so
+         that one test file STAYS in Download/CricCast and the
+         probe says so on screen instead of pretending it was
+         cleaned up. The Filesystem tests still run afterwards
+         as the fallback record. */
       function dlErrText(err){
         var parts = [];
         try {
@@ -24861,6 +24887,71 @@
           return FS || null;
         } catch(e){ return null; }
       }
+      /* ---------- Native MediaStore downloader (v343) ----------
+         APK v1.4+ carries a native plugin, CricCastDownloader,
+         whose saveFile writes through Android's MediaStore into
+         Download/CricCast — the route the Filesystem plugin
+         cannot take on the owner's phone (v342 probe: every
+         write into Download fails there with OS-PLUG-FILE-0011).
+         Detection is strict so the OLD APK is never disturbed:
+         the plugin counts as present only when the bridge lists
+         it (Capacitor.Plugins) or the bridge itself reports it
+         available (isPluginAvailable); only then is the
+         registerPlugin proxy used to reach it, for app builds
+         whose bridge does not list it under Plugins. Anything
+         else returns null and the caller uses the v342
+         Filesystem flow, unchanged. */
+      function dlNativeDownloader(){
+        try {
+          var Cap = window.Capacitor;
+          if (!Cap) return null;
+          var p = (Cap.Plugins && Cap.Plugins.CricCastDownloader) || null;
+          if (p && typeof p.saveFile === 'function') return p;
+          var avail = false;
+          try { avail = typeof Cap.isPluginAvailable === 'function' && !!Cap.isPluginAvailable('CricCastDownloader'); } catch(e){}
+          if (avail && typeof Cap.registerPlugin === 'function'){
+            try {
+              var rp = Cap.registerPlugin('CricCastDownloader');
+              if (rp && typeof rp.saveFile === 'function') return rp;
+            } catch(e){}
+          }
+        } catch(e){}
+        return null;
+      }
+      /* One native save attempt through CricCastDownloader.
+         On success the receipt shows the ACTUAL stored name and
+         path the plugin returned (MediaStore may suffix a
+         duplicate name) — never the requested name, never a
+         folder the save did not land in. On any failure onFail
+         receives the plugin's own error text and the caller
+         falls back to the Filesystem flow with it. */
+      function writeFileViaNativeDownloader(blob, filename, okMsg, DL, onFail){
+        blobToBase64(blob, function(b64){
+          if (!b64){ onFail('the file data could not be read on this device'); return; }
+          var mime = '';
+          try { mime = String(blob.type || ''); } catch(e){}
+          var args = { fileName: filename, base64: b64 };
+          if (mime) args.mimeType = mime;
+          var p;
+          try { p = DL.saveFile(args); }
+          catch(e){ onFail(dlErrText(e)); return; }
+          /* A native save that never answers must not hang the
+             tap forever: after 30s it counts as failed and the
+             Filesystem fallback runs. */
+          dlProbeWithTimeout(Promise.resolve(p), 30000).then(function(res){
+            var actual = filename, path = '';
+            try {
+              if (res){
+                if (res.fileName) actual = String(res.fileName);
+                if (res.path) path = String(res.path);
+                else if (res.uri) path = String(res.uri);
+              }
+            } catch(e){}
+            toast('Saved to Download/CricCast/' + actual);
+            showDlDone(actual, dlDirLabel('DOWNLOADS'), path || ('Download/CricCast/' + actual));
+          }).catch(function(err){ onFail(dlErrText(err)); });
+        });
+      }
       function dlProbeRender(lines){
         var body = $('dlProbeBody'); if (!body) return;
         body.innerHTML = lines.map(function(l){
@@ -24889,14 +24980,26 @@
           lines.push(['Save function (writeFile)', typeof FS.writeFile === 'function' ? 'Present' : 'MISSING', typeof FS.writeFile === 'function']);
           lines.push(['Permission check function', typeof FS.checkPermissions === 'function' ? 'Present' : 'Not available', typeof FS.checkPermissions === 'function']);
         }
+        /* v343: the native MediaStore plugin gets its own line,
+           right under the Filesystem lines — real downloads try
+           it FIRST (see deliverFile), so the probe tests it
+           first too (stepNativeTest, below). */
+        var DL = dlNativeDownloader();
+        lines.push(['Native save plugin (MediaStore)', DL ? 'Present — CricCastDownloader' : (isNativeApp() ? 'MISSING — this app build does not carry it (APK v1.4 adds it)' : 'Not present — this page is open in a browser'), DL ? true : (isNativeApp() ? false : undefined)]);
         openDlProbe(lines);
         var push = function(k, v, ok){ lines.push([k, v, ok]); dlProbeRender(lines); };
-        if (!FS){
+        if (!FS && !DL){
           push('Verdict', isNativeApp()
-            ? 'The file-saving plugin cannot be reached from the page in this app, so no download can be saved inside the app.'
-            : 'A browser has no Filesystem plugin — downloads there use the browser download, which works.', false);
+            ? 'Neither the native save plugin nor the file-saving plugin can be reached from the page in this app, so no download can be saved inside the app.'
+            : 'A browser has no file-saving plugin — downloads there use the browser download, which works.', false);
           return;
         }
+        /* v343: the native test's outcome, kept for the verdicts
+           below — when the native save works it is the headline
+           result, because real downloads use it first; the
+           Filesystem results that follow are the fallback. */
+        var nativeTestErr = '';
+        var nativeTestOk = false;
         /* v342 — DOWNLOAD-ROOT TEST. The owner's question: does
            saving work in /storage/emulated/0/Download/ itself,
            with no CricCast subfolder in between? The v341 probe
@@ -24918,12 +25021,17 @@
                into Download at all on this phone. */
         var stepRootTest = function(criccastOk){
           var finish = function(rootOk, rootErr){
-            if (criccastOk){
-              push('Verdict', 'Saving works on this device — a real download lands in the ' + dlDirLabel('DOWNLOADS') + ' the same way. If a real download still fails, its own error now appears on this screen too.', true);
+            if (nativeTestOk){
+              /* v343: the native save is what real downloads use
+                 first, and it landed — that is the verdict. The
+                 Filesystem lines above are the fallback record. */
+              push('Verdict', 'Saving works on this device — real downloads go through the native (MediaStore) save, which landed its test file in Download/CricCast (the native lines near the top; that test file stays there, because the native save has no delete). The file-saving plugin results above are the fallback path only.', true);
+            } else if (criccastOk){
+              push('Verdict', (nativeTestErr ? 'The native (MediaStore) save FAILED — ' + nativeTestErr + ' — but the fallback works: ' : '') + 'Saving works on this device — a real download lands in the ' + dlDirLabel('DOWNLOADS') + ' the same way. If a real download still fails, its own error now appears on this screen too.', true);
             } else if (rootOk){
               push('Verdict', 'Writing into Download itself WORKS — a test file written straight into /storage/emulated/0/Download/ landed fine (and was deleted again). Only the CricCast subfolder is blocked: the plugin cannot create or write Download/CricCast on this phone. Real downloads still target Download/CricCast only, so they keep failing until the subfolder step is fixed inside the app itself.', false);
             } else {
-              push('Verdict', 'Writing into Download itself FAILS too' + (rootErr ? ' — ' + rootErr : '') + '. So the plugin cannot write into /storage/emulated/0/Download/ at all on this phone; the CricCast subfolder is not the only problem. The test files were not saved anywhere else.', false);
+              push('Verdict', (nativeTestErr ? 'Native save: FAILED — ' + nativeTestErr + '. Filesystem fallback: ' : '') + 'Writing into Download itself FAILS too' + (rootErr ? ' — ' + rootErr : '') + '. So the plugin cannot write into /storage/emulated/0/Download/ at all on this phone; the CricCast subfolder is not the only problem. The test files were not saved anywhere else.', false);
             }
           };
           var doWrite = function(){
@@ -24984,7 +25092,8 @@
         };
         var stepWrite = function(){
           if (typeof FS.writeFile !== 'function'){
-            push('Verdict', 'The plugin is reachable but has no save function, so downloads cannot go through it.', false);
+            if (nativeTestOk) push('Verdict', 'Saving works on this device — real downloads go through the native (MediaStore) save, which landed its test file in Download/CricCast. The file-saving plugin has no save function, but it is only the fallback.', true);
+            else push('Verdict', 'The plugin is reachable but has no save function, so downloads cannot go through it.', false);
             return;
           }
           var fname = 'CricCast-download-test.txt';
@@ -25053,23 +25162,81 @@
           };
           tryDirAt(0);
         };
-        if (typeof FS.checkPermissions === 'function'){
-          var cp;
-          try { cp = FS.checkPermissions(); }
-          catch(e){ push('Files permission now', 'Threw at once: ' + dlErrText(e), false); stepWrite(); return; }
-          dlProbeWithTimeout(cp, 10000).then(function(res){
-            var raw = '';
-            try { raw = JSON.stringify(res); } catch(e){ raw = String(res); }
-            push('Files permission now', raw + '  (state: ' + dlPermStateOf(res) + ' — reported only; since v338 the save flow never gates on it)');
-            stepWrite();
+        /* v343 — NATIVE TEST, FIRST. When the app build carries
+           CricCastDownloader, real downloads use it before the
+           Filesystem plugin, so the probe tests it before
+           anything else: a tiny text file saved through
+           MediaStore into Download/CricCast, reporting the
+           ACTUAL stored path the plugin returns. The native
+           plugin has no delete, so — unlike every Filesystem
+           test file — this one STAYS in Download/CricCast, and
+           the probe says so plainly on its own line. */
+        var stepNativeTest = function(done){
+          if (!DL){ done(); return; }
+          var tname = 'CricCast-native-save-test.txt';
+          var tdata = 'CricCast native (MediaStore) save test - ' + new Date().toISOString();
+          var b64 = '';
+          try { b64 = btoa(tdata); } catch(e){ b64 = ''; }
+          if (!b64){
+            push('Native test save → Download/CricCast', 'Could not prepare the test data on this device', false);
+            nativeTestErr = 'the test data could not be prepared on this device';
+            done();
+            return;
+          }
+          var p;
+          try { p = DL.saveFile({ fileName: tname, base64: b64, mimeType: 'text/plain' }); }
+          catch(e){
+            push('Native test save → Download/CricCast', 'FAILED: ' + dlErrText(e), false);
+            nativeTestErr = dlErrText(e);
+            done();
+            return;
+          }
+          dlProbeWithTimeout(Promise.resolve(p), 20000).then(function(res){
+            var actual = tname, path = '';
+            try {
+              if (res){
+                if (res.fileName) actual = String(res.fileName);
+                if (res.path) path = String(res.path);
+                else if (res.uri) path = String(res.uri);
+              }
+            } catch(e){}
+            nativeTestOk = true;
+            push('Native test save → Download/CricCast', 'Saved — ' + (path || ('Download/CricCast/' + actual)), true);
+            push('Native test file', 'Stays in Download/CricCast — the native save has no delete, so this probe cannot remove it. Delete ' + actual + ' by hand if you do not want it.');
+            done();
           }).catch(function(err){
-            push('Files permission now', 'Check FAILED: ' + dlErrText(err), false);
-            stepWrite();
+            push('Native test save → Download/CricCast', 'FAILED: ' + dlErrText(err), false);
+            nativeTestErr = dlErrText(err);
+            done();
           });
-        } else {
-          push('Files permission now', 'The plugin cannot report it — the save test below is the real check.');
-          stepWrite();
-        }
+        };
+        var stepFsChain = function(){
+          if (!FS){
+            /* No Filesystem plugin on this app build: the native
+               test above is the whole probe. */
+            if (nativeTestOk) push('Verdict', 'Saving works on this device — the native (MediaStore) save landed its test file in Download/CricCast, and real downloads use that same native save. The test file stays there (the native save has no delete). This app build has no file-saving plugin, but it is only the fallback.', true);
+            else push('Verdict', 'The native (MediaStore) save failed (above) and this app build has no file-saving plugin to fall back to, so no download can be saved inside the app. The file was not saved anywhere else.', false);
+            return;
+          }
+          if (typeof FS.checkPermissions === 'function'){
+            var cp;
+            try { cp = FS.checkPermissions(); }
+            catch(e){ push('Files permission now', 'Threw at once: ' + dlErrText(e), false); stepWrite(); return; }
+            dlProbeWithTimeout(cp, 10000).then(function(res){
+              var raw = '';
+              try { raw = JSON.stringify(res); } catch(e){ raw = String(res); }
+              push('Files permission now', raw + '  (state: ' + dlPermStateOf(res) + ' — reported only; since v338 the save flow never gates on it)');
+              stepWrite();
+            }).catch(function(err){
+              push('Files permission now', 'Check FAILED: ' + dlErrText(err), false);
+              stepWrite();
+            });
+          } else {
+            push('Files permission now', 'The plugin cannot report it — the save test below is the real check.');
+            stepWrite();
+          }
+        };
+        stepNativeTest(function(){ stepFsChain(); });
       }
       /* ---------- Native save: one tap, straight onto the device ----------
          ONE FOLDER ONLY (v340): the list below holds exactly one
@@ -25146,13 +25313,14 @@
         try { msg = String((err && (err.message || err.code)) || err || ''); } catch(e){}
         return /permission|denied|not allowed|EACCES|EPERM|securityexception/i.test(msg);
       }
-      function writeFileNative(blob, filename, okMsg, FS){
+      function writeFileNative(blob, filename, okMsg, FS, nativeErr){
         blobToBase64(blob, function(b64){
           if (!b64){
             /* The probe popup is the visible surface for this
                failure (v337): the retired toast reaches nobody. */
             var prepLines = dlProbeEnvLines();
             prepLines.push(['File', filename]);
+            if (nativeErr) prepLines.push(['Native save (MediaStore)', 'FAILED: ' + nativeErr, false]);
             prepLines.push(['Preparing the file', 'FAILED — the file data could not be read on this device', false]);
             openDlProbe(prepLines);
             return;
@@ -25161,6 +25329,15 @@
              the plugin's real error on the probe popup instead of
              vanishing into the retired toast. */
           var saveLog = [];
+          /* v343: when the native (MediaStore) save was tried
+             first and failed, its error rides at the head of the
+             log, so a total failure names BOTH errors — the
+             native one and this plugin's — and never claims the
+             folder for a save that did not land. The 4th slot is
+             the permission-error flag the retry below reads; a
+             native error is not a Filesystem permission refusal,
+             so it stays false. */
+          if (nativeErr) saveLog.push(['Native save (MediaStore)', 'FAILED: ' + nativeErr + ' — trying the file-saving plugin instead', false, false]);
           var permAsked = false;
           (function nextDir(i){
             if (i >= DL_DIRS.length){
@@ -25187,7 +25364,9 @@
               var failLines = dlProbeEnvLines();
               failLines.push(['File', filename]);
               for (var s = 0; s < saveLog.length; s++) failLines.push(saveLog[s]);
-              failLines.push(['Verdict', 'This download could not be saved in /storage/emulated/0/Download/CricCast/ — and it was not saved anywhere else. The error above is exactly what the file-saving plugin reported.', false]);
+              failLines.push(['Verdict', nativeErr
+                ? 'This download could not be saved in /storage/emulated/0/Download/CricCast/ — and it was not saved anywhere else. The native (MediaStore) save failed first: ' + nativeErr + '. The fallback through the file-saving plugin failed too — its error is above.'
+                : 'This download could not be saved in /storage/emulated/0/Download/CricCast/ — and it was not saved anywhere else. The error above is exactly what the file-saving plugin reported.', false]);
               openDlProbe(failLines);
               return;
             }
@@ -25231,7 +25410,42 @@
         anchorDownload(blob, filename, okMsg);
       }
       function deliverFile(blob, filename, okMsg){
-        /* 1) Native app: save the file RIGHT NOW, inside this tap.
+        /* 1) Native app WITH the MediaStore downloader (v343,
+           APK v1.4+): save through CricCastDownloader FIRST —
+           on the owner's phone it is the only route that can
+           write into Download at all (v342 probe). If the native
+           call fails, the Filesystem flow below runs as the
+           fallback, carrying the native error with it so a total
+           failure names both. Detection is strict
+           (dlNativeDownloader), so the old APK never takes this
+           branch. */
+        try {
+          if (isNativeApp()){
+            var DL = dlNativeDownloader();
+            if (DL){
+              writeFileViaNativeDownloader(blob, filename, okMsg, DL, function(nativeErr){
+                try {
+                  var CapF = window.Capacitor;
+                  var FSF = CapF && CapF.Plugins && CapF.Plugins.Filesystem;
+                  if (FSF && typeof FSF.writeFile === 'function'){
+                    writeFileNative(blob, filename, okMsg, FSF, nativeErr);
+                    return;
+                  }
+                } catch(e){}
+                /* No Filesystem fallback in this app build: the
+                   failure popup names the native error and says
+                   the file was not saved anywhere. */
+                var nfLines = dlProbeEnvLines();
+                nfLines.push(['File', filename]);
+                nfLines.push(['Native save (MediaStore)', 'FAILED: ' + nativeErr, false]);
+                nfLines.push(['Verdict', 'This download could not be saved in /storage/emulated/0/Download/CricCast/ — the native (MediaStore) save failed (above) and this app build has no file-saving plugin to fall back to. The file was not saved anywhere else.', false]);
+                openDlProbe(nfLines);
+              });
+              return;
+            }
+          }
+        } catch(e){}
+        /* 2) Native app: save the file RIGHT NOW, inside this tap.
            No permission check first (v338): on modern Android the
            check reports a legacy permission that gates nothing
            this app writes, and gating on it was what stood between
@@ -25242,18 +25456,18 @@
           var Cap = window.Capacitor;
           var FS = Cap && Cap.Plugins && Cap.Plugins.Filesystem;
           if (FS && typeof FS.writeFile === 'function'){
-            writeFileNative(blob, filename, okMsg, FS);
+            writeFileNative(blob, filename, okMsg, FS, null);
             return;
           }
         } catch(e){}
-        /* 1b) Inside an app build WITHOUT the file-saving plugin
+        /* 2b) Inside an app build WITHOUT the file-saving plugin
            there is no save path at all: the WebView silently drops
            the browser download below, so falling through would fake
            a download that never happens. Say so in the page instead
            (the #dlAppModal popup) and point at the browser, where
            the same download works. */
         try { if (isNativeApp()){ showDlAppPopup(filename); return; } } catch(e){}
-        /* 2) Plain browser download — needs no storage
+        /* 3) Plain browser download — needs no storage
            permission, so no popup on this path. */
         deliverViaDownload(blob, filename, okMsg);
       }
