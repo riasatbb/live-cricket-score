@@ -4565,12 +4565,13 @@
 
     <div class="modal-back" id="appUpdateModal">
       <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="appUpdateTitle" aria-describedby="appUpdateText">
-        <div class="modal-head"><h2 id="appUpdateTitle">Update CricCast to v1.4</h2></div>
+        <div class="modal-head"><h2 id="appUpdateTitle">Update CricCast to v1.5</h2></div>
         <div class="dlperm-ico" aria-hidden="true">📲</div>
-        <p id="appUpdateText" style="font-size:15px;line-height:1.5;margin:12px 0 0">This app (v1.3) cannot save downloads into the Download/CricCast folder. Update to v1.4 to fix downloads — it installs over this app, and nothing is lost.</p>
+        <p id="appUpdateText" style="font-size:15px;line-height:1.5;margin:12px 0 0">A newer version of CricCast is available. Update to v1.5 — it installs over this app, and nothing is lost.</p>
         <div class="appupd-changelog" id="appUpdateChangelog">
-          <h3>What's new in v1.4</h3>
+          <h3>What's new in v1.5</h3>
           <ul>
+            <li>Updates inside the app — from v1.5 on, new versions download inside CricCast and open the installer right there, no browser needed. The first time, Android asks you once to allow installs from this app.</li>
             <li>Downloads fixed — Match Summary, Scorecard PDF and Match Report PDF now save into the Download/CricCast folder on your phone.</li>
             <li>Saved through Android's own storage (MediaStore), so the folder is created automatically — no permission pop-up needed first.</li>
             <li>If a file with the same name is already there, the new copy is kept beside it instead of failing.</li>
@@ -4993,7 +4994,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v345';
+      var APP_VERSION = 'v346';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -24840,60 +24841,95 @@
         if (w){ closeDlAppPopup(); return; }
         showLink();
       }
-      /* ---------- App update popup (v345) ----------
-         Users still on APK v1.3 can never download into
-         Download/CricCast: that app build does not carry the
-         native MediaStore plugin (CricCastDownloader, added in
-         APK v1.4), and its Filesystem plugin cannot write into
-         Download at all on the owner's phone (the v342 probe).
-         The fix for them is a new app build, and this popup is
-         how they are offered it: when the page is running inside
-         an app (isNativeApp) but the native downloader is NOT
-         reachable (dlNativeDownloader() returns null), the app
-         build predates v1.4, so on launch the popup offers the
-         update. Detection is exactly that — a real browser
-         never sees it, and an app that already carries the
-         plugin never sees it. A session-level guard
-         (appUpdateOffered) keeps it to once per launch; nothing
-         is remembered between launches, so Cancel only closes
-         it for this launch and it is offered again on the next
-         launch until the app is actually updated, when the
-         plugin's presence retires it for good.
+      /* ---------- App update popup (v346) ----------
+         The popup now offers APK v1.5, whose headline feature
+         is the native in-app updater (CricCastUpdater): from
+         v1.5 on, the app downloads a new APK itself and opens
+         Android's installer from inside the app — the flow the
+         owner asked for after seeing it in another app.
+         Who sees the popup: anyone whose app build does NOT
+         carry CricCastUpdater. That is v1.3 (no native
+         downloader either — it cannot save into
+         Download/CricCast at all, the v342 probe) and v1.4
+         (downloads fixed, but no in-app updater). Detection
+         is exactly that — running inside an app (isNativeApp)
+         with appUpdateNativeUpdater() returning null. A real
+         browser never sees it, and a v1.5 app never sees it.
+         A session-level guard (appUpdateOffered) keeps it to
+         once per launch; nothing is remembered between
+         launches, so Cancel only closes it for this launch
+         and it is offered again on the next launch until the
+         app is actually updated, when the updater plugin's
+         presence retires it for good.
          The popup carries exactly three actions, as the owner
          specified:
            Download — downloads ONLY the APK file. It triggers
              the file download through a plain anchor click and
              does not try to open an installer or a browser
              page. The popup stays open with a status line:
-             "Downloading CricCast v1.4… check your
+             "Downloading CricCast v1.5… check your
              notifications / Downloads folder, then tap the
              file to install."
            Update — download, then the install page opens.
-             A web page inside a WebView cannot install an APK
-             itself and cannot force Android's installer open;
-             what it CAN do — and what this does — is hand the
-             APK download to the phone's external browser (the
-             Capacitor Browser plugin when the build carries
-             it, else a new window, else an anchor click /
-             navigation as a last resort), where the download
-             runs and Android offers to install it: tapping
-             Open / the finished download opens the installer
-             and updates the app over this one, nothing
-             uninstalled, no data lost. The popup stays open
-             with a status line saying exactly that, instead of
-             closing the moment the hand-off is made.
+             When the running app DOES carry the native
+             updater, Update prefers it: CricCastUpdater
+             .updateApp({apkUrl}) downloads the APK inside
+             the app (live progress in the status line via
+             the downloadProgress event) and fires Android's
+             installer itself — the first time, Android shows
+             its own "allow installs from this source" step.
+             Resolving means the download finished AND the
+             installer intent fired; whether the user then
+             taps Update there is not observable from here.
+             When the app does NOT carry the updater (every
+             build this popup currently targets), a web page
+             inside a WebView cannot install an APK itself,
+             so Update falls back to handing the download to
+             the phone's external browser (the Capacitor
+             Browser plugin when the build carries it, else a
+             new window, else an anchor click as a last
+             resort), where the download runs and tapping the
+             finished file opens the installer — the v345
+             behaviour, unchanged. The popup stays open with a
+             status line saying exactly that. A native failure
+             other than DOWNLOAD_IN_PROGRESS also falls back
+             to the browser route.
            Cancel — closes the popup (closeAppUpdate), the
              same close the Android Back handling uses.
          When every open attempt fails, the status line swaps
          in the APK link itself, shown for copying into Chrome
          by hand — the same fallback the other popups use. */
-      var APP_UPDATE_APK_URL = 'https://github.com/riasatbb/live-cricket-score/releases/download/v1.4/CricCast.apk';
+      var APP_UPDATE_APK_URL = 'https://github.com/riasatbb/live-cricket-score/releases/download/v1.5/CricCast.apk';
       var appUpdateOffered = false;
+      /* The native in-app updater (CricCastUpdater, APK
+         v1.5+), reached with the same strict detection as the
+         native downloader: the plugin counts as present only
+         when the bridge lists it with an updateApp function,
+         or the bridge reports it available and the
+         registerPlugin proxy exposes updateApp. Anything else
+         returns null and Update uses the browser route. */
+      function appUpdateNativeUpdater(){
+        try {
+          var Cap = window.Capacitor;
+          if (!Cap) return null;
+          var p = (Cap.Plugins && Cap.Plugins.CricCastUpdater) || null;
+          if (p && typeof p.updateApp === 'function') return p;
+          var avail = false;
+          try { avail = typeof Cap.isPluginAvailable === 'function' && !!Cap.isPluginAvailable('CricCastUpdater'); } catch(e){}
+          if (avail && typeof Cap.registerPlugin === 'function'){
+            try {
+              var rp = Cap.registerPlugin('CricCastUpdater');
+              if (rp && typeof rp.updateApp === 'function') return rp;
+            } catch(e){}
+          }
+        } catch(e){}
+        return null;
+      }
       function maybeShowAppUpdate(){
         if (appUpdateOffered) return;
         try {
           if (!isNativeApp()) return;
-          if (dlNativeDownloader()) return;
+          if (appUpdateNativeUpdater()) return;
         } catch(e){ return; }
         appUpdateOffered = true;
         /* A short delay, so the popup lands on a settled first
@@ -24951,30 +24987,79 @@
       function appUpdateDownload(){
         var url = APP_UPDATE_APK_URL;
         if (appUpdateAnchorClick(url)){
-          appUpdateSetStatus('Downloading CricCast v1.4… check your notifications / Downloads folder, then tap the file to install.');
+          appUpdateSetStatus('Downloading CricCast v1.5… check your notifications / Downloads folder, then tap the file to install.');
           return;
         }
         var w = null;
         try { w = window.open(url, '_blank'); } catch(e){}
         if (w){
-          appUpdateSetStatus('Downloading CricCast v1.4… check your notifications / Downloads folder, then tap the file to install.');
+          appUpdateSetStatus('Downloading CricCast v1.5… check your notifications / Downloads folder, then tap the file to install.');
           return;
         }
         appUpdateShowLink();
       }
-      /* Update: download, then the install page opens. The
-         APK is handed to the phone's external browser — the
-         Browser plugin first, then a new window, then an
-         anchor click, then plain navigation — because the
+      /* Update: download, then the install page opens.
+         The native updater is preferred when the running app
+         carries it (see the v346 note above): the APK
+         downloads inside the app, the status line shows the
+         live percentage from the plugin's downloadProgress
+         events, and the plugin fires Android's installer
+         when the download completes. Any other native
+         failure falls back to the browser route below. */
+      function appUpdateInstall(){
+        var url = APP_UPDATE_APK_URL;
+        var Updater = null;
+        try { Updater = appUpdateNativeUpdater(); } catch(e){}
+        if (Updater){
+          appUpdateSetStatus('Downloading CricCast v1.5 inside the app…');
+          var handle = null;
+          try {
+            if (typeof Updater.addListener === 'function'){
+              var lp = Updater.addListener('downloadProgress', function(ev){
+                try {
+                  var pct = ev && typeof ev.percent === 'number' ? ev.percent : -1;
+                  if (pct >= 0) appUpdateSetStatus('Downloading CricCast v1.5 inside the app… ' + Math.round(pct) + '%');
+                } catch(e){}
+              });
+              if (lp && typeof lp.then === 'function') lp.then(function(h){ handle = h; }).catch(function(){});
+              else if (lp) handle = lp;
+            }
+          } catch(e){}
+          var cleanup = function(){ try { if (handle && typeof handle.remove === 'function') handle.remove(); } catch(e){} };
+          try {
+            Promise.resolve(Updater.updateApp({ apkUrl: url })).then(function(){
+              cleanup();
+              appUpdateSetStatus('Download finished — the installer is opening. Tap Update there to install CricCast v1.5 over this app. Nothing is lost.');
+            }).catch(function(err){
+              cleanup();
+              var code = '';
+              try { code = err && err.code ? String(err.code) : ''; } catch(e){}
+              if (code === 'DOWNLOAD_IN_PROGRESS'){
+                appUpdateSetStatus('The update is already downloading inside the app — the installer will open when it finishes.');
+                return;
+              }
+              appUpdateInstallViaBrowser(url);
+            });
+          } catch(e){
+            cleanup();
+            appUpdateInstallViaBrowser(url);
+          }
+          return;
+        }
+        appUpdateInstallViaBrowser(url);
+      }
+      /* Update, browser route: the APK is handed to the
+         phone's external browser — the Browser plugin first,
+         then a new window, then an anchor click — because the
          external browser is what downloads the APK and lets
          Android offer the install. The popup is NOT closed
          on success: the status line stays visible, explaining
          that when the download finishes, tapping Open / the
          downloaded file opens the installer. Only when every
          route fails does the copyable link appear. */
-      function appUpdateInstall(){
-        var url = APP_UPDATE_APK_URL;
-        var doneText = 'Downloading CricCast v1.4… when the download finishes, tap Open / Install — or tap the downloaded file in your notifications / Downloads folder — and Android will open the installer to update the app over this one. Nothing is lost.';
+      function appUpdateInstallViaBrowser(url){
+        url = url || APP_UPDATE_APK_URL;
+        var doneText = 'Downloading CricCast v1.5… when the download finishes, tap Open / Install — or tap the downloaded file in your notifications / Downloads folder — and Android will open the installer to update the app over this one. Nothing is lost.';
         var Browser = appUpdateBrowserPlugin();
         if (Browser){
           try {
