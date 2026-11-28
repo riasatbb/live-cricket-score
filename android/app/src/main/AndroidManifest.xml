@@ -32,4 +32,10 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updater (Viewer v1.5): required so Android shows the
+         "Install unknown apps" toggle for this app when the updater
+         fires the install intent. The system asks the user the first
+         time; no storage permission is needed (the APK downloads into
+         the app's own external files directory). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

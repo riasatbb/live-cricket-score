@@ -2,4 +2,9 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- In-app updater (Viewer v1.5): serves the downloaded APK out of
+         the app's own external files directory
+         (getExternalFilesDir(DIRECTORY_DOWNLOADS)) to the system
+         installer through FileProvider. -->
+    <external-files-path name="app_downloads" path="Download/" />
 </paths>
