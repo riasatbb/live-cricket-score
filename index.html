@@ -662,6 +662,20 @@
       .dlperm-ico{width:52px;height:52px;border-radius:14px;background:#fdf0d5;border:1px solid #eec27a;display:flex;align-items:center;justify-content:center;font-size:26px;margin-top:12px}
       @media (prefers-color-scheme: dark){.dlperm-ico{background:#3a2c10;border-color:#6b5518}}
       .dlperm-file{font-weight:700;word-break:break-all}
+      /* App update popup (v345): changelog block, status line and
+         the Download / Update / Cancel action layout. */
+      .appupd-changelog{margin-top:14px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-align:left}
+      .appupd-changelog h3{margin:0 0 8px;font-size:15px;color:var(--ink)}
+      .appupd-changelog ul{margin:0;padding-left:20px;display:grid;gap:7px}
+      .appupd-changelog li{font-size:14px;line-height:1.5;color:var(--ink)}
+      .appupd-status{display:none;margin-top:14px;background:#e3f4e9;border:1px solid #9ed3ae;color:#14532d;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5;font-weight:600;text-align:left;word-break:break-word}
+      .appupd-status.show{display:block}
+      @media (prefers-color-scheme: dark){.appupd-status{background:#173527;color:#9fe6bb;border-color:#2c5c40}}
+      .appupd-actions{margin-top:16px}
+      .appupd-primary{flex-wrap:nowrap}
+      .appupd-primary .btn{flex:1 1 0;min-width:0}
+      .appupd-cancel{width:100%;margin-top:10px}
+      @media (max-width:380px){.appupd-primary{flex-wrap:wrap}.appupd-primary .btn{flex:1 1 100%}}
       /* Download probe results: one label/value line per check,
          the value in monospace so an error code survives a
          screenshot exactly as the plugin reported it. */
@@ -4549,6 +4563,30 @@
       </div>
     </div>
 
+    <div class="modal-back" id="appUpdateModal">
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="appUpdateTitle" aria-describedby="appUpdateText">
+        <div class="modal-head"><h2 id="appUpdateTitle">Update CricCast to v1.4</h2></div>
+        <div class="dlperm-ico" aria-hidden="true">📲</div>
+        <p id="appUpdateText" style="font-size:15px;line-height:1.5;margin:12px 0 0">This app (v1.3) cannot save downloads into the Download/CricCast folder. Update to v1.4 to fix downloads — it installs over this app, and nothing is lost.</p>
+        <div class="appupd-changelog" id="appUpdateChangelog">
+          <h3>What's new in v1.4</h3>
+          <ul>
+            <li>Downloads fixed — Match Summary, Scorecard PDF and Match Report PDF now save into the Download/CricCast folder on your phone.</li>
+            <li>Saved through Android's own storage (MediaStore), so the folder is created automatically — no permission pop-up needed first.</li>
+            <li>If a file with the same name is already there, the new copy is kept beside it instead of failing.</li>
+          </ul>
+        </div>
+        <p id="appUpdateStatus" class="appupd-status" role="status" aria-live="polite"></p>
+        <div class="appupd-actions">
+          <div class="rowflex appupd-primary">
+            <button type="button" class="btn ghost" onclick="appUpdateDownload()">Download</button>
+            <button type="button" class="btn" onclick="appUpdateInstall()">Update</button>
+          </div>
+          <button type="button" class="btn ghost appupd-cancel" onclick="closeAppUpdate()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
     <div class="modal-back" id="moreModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="moreTitle">
         <div class="modal-head">
@@ -4955,7 +4993,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v343';
+      var APP_VERSION = 'v345';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -24802,6 +24840,176 @@
         if (w){ closeDlAppPopup(); return; }
         showLink();
       }
+      /* ---------- App update popup (v345) ----------
+         Users still on APK v1.3 can never download into
+         Download/CricCast: that app build does not carry the
+         native MediaStore plugin (CricCastDownloader, added in
+         APK v1.4), and its Filesystem plugin cannot write into
+         Download at all on the owner's phone (the v342 probe).
+         The fix for them is a new app build, and this popup is
+         how they are offered it: when the page is running inside
+         an app (isNativeApp) but the native downloader is NOT
+         reachable (dlNativeDownloader() returns null), the app
+         build predates v1.4, so on launch the popup offers the
+         update. Detection is exactly that — a real browser
+         never sees it, and an app that already carries the
+         plugin never sees it. A session-level guard
+         (appUpdateOffered) keeps it to once per launch; nothing
+         is remembered between launches, so Cancel only closes
+         it for this launch and it is offered again on the next
+         launch until the app is actually updated, when the
+         plugin's presence retires it for good.
+         The popup carries exactly three actions, as the owner
+         specified:
+           Download — downloads ONLY the APK file. It triggers
+             the file download through a plain anchor click and
+             does not try to open an installer or a browser
+             page. The popup stays open with a status line:
+             "Downloading CricCast v1.4… check your
+             notifications / Downloads folder, then tap the
+             file to install."
+           Update — download, then the install page opens.
+             A web page inside a WebView cannot install an APK
+             itself and cannot force Android's installer open;
+             what it CAN do — and what this does — is hand the
+             APK download to the phone's external browser (the
+             Capacitor Browser plugin when the build carries
+             it, else a new window, else an anchor click /
+             navigation as a last resort), where the download
+             runs and Android offers to install it: tapping
+             Open / the finished download opens the installer
+             and updates the app over this one, nothing
+             uninstalled, no data lost. The popup stays open
+             with a status line saying exactly that, instead of
+             closing the moment the hand-off is made.
+           Cancel — closes the popup (closeAppUpdate), the
+             same close the Android Back handling uses.
+         When every open attempt fails, the status line swaps
+         in the APK link itself, shown for copying into Chrome
+         by hand — the same fallback the other popups use. */
+      var APP_UPDATE_APK_URL = 'https://github.com/riasatbb/live-cricket-score/releases/download/v1.4/CricCast.apk';
+      var appUpdateOffered = false;
+      function maybeShowAppUpdate(){
+        if (appUpdateOffered) return;
+        try {
+          if (!isNativeApp()) return;
+          if (dlNativeDownloader()) return;
+        } catch(e){ return; }
+        appUpdateOffered = true;
+        /* A short delay, so the popup lands on a settled first
+           screen instead of racing the first render. */
+        setTimeout(function(){
+          var m = $('appUpdateModal'); if (m) m.classList.add('show');
+        }, 900);
+      }
+      function closeAppUpdate(){ var m = $('appUpdateModal'); if (m) m.classList.remove('show'); }
+      function appUpdateSetStatus(html){
+        var s = null;
+        try { s = $('appUpdateStatus'); } catch(e){}
+        if (!s) return;
+        s.innerHTML = html;
+        s.classList.add('show');
+      }
+      function appUpdateShowLink(){
+        var url = APP_UPDATE_APK_URL;
+        appUpdateSetStatus('This app build cannot open the download by itself. Copy this link into Chrome to download the new app:<br><span class="mono" style="user-select:all;-webkit-user-select:all;word-break:break-all">' + esc(url) + '</span>');
+      }
+      function appUpdateBrowserPlugin(){
+        try {
+          var C = window.Capacitor;
+          if (C && C.Plugins && C.Plugins.Browser && typeof C.Plugins.Browser.open === 'function') return C.Plugins.Browser;
+        } catch(e){}
+        return null;
+      }
+      /* One plain anchor click on the APK URL. Used by Download
+         (as its only trigger) and by Update (as a last resort
+         before plain navigation). Returns true when the click
+         was dispatched without throwing. */
+      function appUpdateAnchorClick(url){
+        try {
+          var a = document.createElement('a');
+          if (!a) return false;
+          a.href = url;
+          a.download = 'CricCast.apk';
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.style.display = 'none';
+          if (document.body && typeof document.body.appendChild === 'function') document.body.appendChild(a);
+          if (typeof a.click !== 'function') return false;
+          a.click();
+          try { if (a.parentNode && typeof a.parentNode.removeChild === 'function') a.parentNode.removeChild(a); } catch(e){}
+          return true;
+        } catch(e){ return false; }
+      }
+      /* Download: ONLY the APK file downloads. No Browser
+         plugin, no installer attempt — a plain anchor download
+         trigger, the popup stays open, and the status line
+         tells the user where the file lands and that tapping
+         it installs. If the anchor is swallowed, a new window
+         is tried; if that is swallowed too, the copyable link
+         is shown instead of pretending a download started. */
+      function appUpdateDownload(){
+        var url = APP_UPDATE_APK_URL;
+        if (appUpdateAnchorClick(url)){
+          appUpdateSetStatus('Downloading CricCast v1.4… check your notifications / Downloads folder, then tap the file to install.');
+          return;
+        }
+        var w = null;
+        try { w = window.open(url, '_blank'); } catch(e){}
+        if (w){
+          appUpdateSetStatus('Downloading CricCast v1.4… check your notifications / Downloads folder, then tap the file to install.');
+          return;
+        }
+        appUpdateShowLink();
+      }
+      /* Update: download, then the install page opens. The
+         APK is handed to the phone's external browser — the
+         Browser plugin first, then a new window, then an
+         anchor click, then plain navigation — because the
+         external browser is what downloads the APK and lets
+         Android offer the install. The popup is NOT closed
+         on success: the status line stays visible, explaining
+         that when the download finishes, tapping Open / the
+         downloaded file opens the installer. Only when every
+         route fails does the copyable link appear. */
+      function appUpdateInstall(){
+        var url = APP_UPDATE_APK_URL;
+        var doneText = 'Downloading CricCast v1.4… when the download finishes, tap Open / Install — or tap the downloaded file in your notifications / Downloads folder — and Android will open the installer to update the app over this one. Nothing is lost.';
+        var Browser = appUpdateBrowserPlugin();
+        if (Browser){
+          try {
+            var p = Browser.open({ url: url });
+            if (p && typeof p.then === 'function'){
+              p.then(function(){ appUpdateSetStatus(doneText); }).catch(function(){
+                var w = null;
+                try { w = window.open(url, '_blank'); } catch(e){}
+                if (w){ appUpdateSetStatus(doneText); return; }
+                if (appUpdateAnchorClick(url)){ appUpdateSetStatus(doneText); return; }
+                appUpdateShowLink();
+              });
+            } else {
+              appUpdateSetStatus(doneText);
+            }
+          } catch(e){
+            var w2 = null;
+            try { w2 = window.open(url, '_blank'); } catch(e2){}
+            if (w2){ appUpdateSetStatus(doneText); return; }
+            if (appUpdateAnchorClick(url)){ appUpdateSetStatus(doneText); return; }
+            appUpdateShowLink();
+          }
+          return;
+        }
+        var w = null;
+        try { w = window.open(url, '_blank'); } catch(e){}
+        if (w){ appUpdateSetStatus(doneText); return; }
+        if (appUpdateAnchorClick(url)){ appUpdateSetStatus(doneText); return; }
+        appUpdateShowLink();
+      }
+      /* Aliases: the Update action under its button's name, and
+         the v344 handler name, both kept pointing at the one
+         implementation so any caller lands in the same place. */
+      function appUpdateUpdate(){ return appUpdateInstall(); }
+      function appUpdateNow(){ return appUpdateInstall(); }
       /* ---------- Download probe (v337) ----------
          The three Summary downloads (Match Summary JPG, Scorecard
          PDF, Match Report PDF) work in a browser but did nothing
@@ -33833,6 +34041,7 @@
           else if (top.id === 'dlDoneModal') closeDlDone();
           else if (top.id === 'dlAppModal') closeDlAppPopup();
           else if (top.id === 'dlProbeModal') closeDlProbe();
+          else if (top.id === 'appUpdateModal') closeAppUpdate();
           else top.classList.remove('show');
         } catch(e){ top.classList.remove('show'); }
         return true;
@@ -34322,6 +34531,10 @@
         /* Watch for a newer published build and offer a reload
            (see the update-notice block near toast). */
         try { startUpdateChecker(); } catch(e){}
+        /* v345: an app build too old to save downloads (no native
+           MediaStore plugin — APK v1.3 and earlier) is offered the
+           app update popup on launch (see maybeShowAppUpdate). */
+        try { maybeShowAppUpdate(); } catch(e){}
         /* Auto-connect to Firebase with the built-in default config so the
            scorer, scoreboard, overlay and every viewer are live with no
            manual step. This adopts any match already in the database and
