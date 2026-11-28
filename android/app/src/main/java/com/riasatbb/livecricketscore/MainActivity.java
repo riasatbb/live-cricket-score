@@ -8,6 +8,10 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Native MediaStore downloader (Viewer v1.4): registered before the
+        // bridge is created so the web page sees
+        // window.Capacitor.Plugins.CricCastDownloader.
+        registerPlugin(CricCastDownloaderPlugin.class);
         super.onCreate(savedInstanceState);
         // StatusBar overlay OFF: opt the window out of edge-to-edge (Android 15
         // enforces edge-to-edge for targetSdk 35) so the WebView is laid out
