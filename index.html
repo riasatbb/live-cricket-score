@@ -3307,13 +3307,20 @@
       #view-live .hm-tn-art{flex:1 1 auto;min-height:44px;aspect-ratio:auto}
       #view-live .hm-tn-meta{flex:none;padding:8px 14px 10px}
       #view-live .scorer-entry{flex:none}
-      /* Mode chooser + Scorer Console home fill their screen too */
+      /* Mode chooser fills its screen too */
       #view-home.show{display:flex;flex-direction:column;overflow:hidden}
       #view-home .mode-grid{flex:1 1 auto;min-height:0}
       #view-home .mode-card{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+      /* v349: the Scorer Console (Super Admin) home no longer
+         auto-fits the screen — the owner asked for capped box
+         heights with the leftover space simply staying empty
+         below. The option list keeps its natural height at the
+         top of the screen and each box is capped at 64px instead
+         of stretching to share the viewport. The viewer Home
+         above keeps its one-screen fit untouched. */
       #view-console.show{display:flex;flex-direction:column;overflow:hidden}
-      #view-console .console-home{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;width:100%}
-      #view-console .console-opt{flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px 14px}
+      #view-console .console-home{flex:none;display:flex;flex-direction:column;width:100%}
+      #view-console .console-opt{flex:none;height:64px;display:flex;align-items:center;justify-content:center;padding:10px 14px}
       /* Shorter screens: tighten, never crush */
       @media (max-height:760px){
         #view-live .live-sticky-head{padding:6px 12px 8px}
@@ -4990,7 +4997,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v348';
+      var APP_VERSION = 'v349';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
