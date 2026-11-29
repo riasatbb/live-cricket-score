@@ -700,10 +700,16 @@
       .ov-phase-btn.on{background:#7e0c3e;border-color:#7e0c3e;color:#fff}
       .ov-line-btn.on{background:#7e0c3e;border-color:#7e0c3e;color:#fff}
       .ov-gfx-btn.on{background:#7e0c3e;border-color:#7e0c3e;color:#fff}
-      /* Overlay commands in TWO side-by-side sections (v356):
-         Bottom Line Command on the left, Big Screen Command on
-         the right — in both the scorer pad's Overlay Commands
-         panel and the Broadcast Overlay page controls. */
+      /* Overlay commands in TWO side-by-side sections, sorted
+         by where each command shows (v358): Bottom Line Command
+         on the left holds ONLY the commands that print in the
+         scorebar's bottom row (the S.ovLines toggles); Big
+         Screen Command on the right holds ONLY the commands
+         that open a separate panel / popup on screen (the
+         scorecard, the team squad and the S.ovGraphic panels).
+         The same two sections appear in both the scorer pad's
+         Overlay Commands panel and the Broadcast Overlay page
+         controls. */
       .ov-cmd-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px;align-items:start}
       .ov-cmd-sec{border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:10px 12px 12px;min-width:0}
       .ov-cmd-sec .hd{font-size:13.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;margin-bottom:9px}
@@ -711,7 +717,7 @@
       .mc-ovcmd .ov-cmd-sec{border-color:rgba(255,255,255,.28)}
       .mc-ovcmd .ov-cmd-sec .hd{color:#fff}
       /* ---------- overlay full-screen graphics (v356) ----------
-         The eleven Graphics commands (S.ovGraphic): one full
+         The ten Graphics commands (S.ovGraphic): one full
          broadcast panel at a time under the bar, in the same
          violet / indigo family and the reference broadcasts'
          layout language — a vertical "TEAM A v TEAM B" banner
@@ -3997,7 +4003,6 @@
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="toss" onclick="toggleOverlayGraphic('toss')">Toss</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="fixture" onclick="toggleOverlayGraphic('fixture')">Tournament / Fixture</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="breakdown" onclick="toggleOverlayGraphic('breakdown')">Run Breakdown</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="overend" onclick="toggleOverlayGraphic('overend')">Over-End Scorecard</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Partnership</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="projected" onclick="toggleOverlayGraphic('projected')">Projected Score</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="boundaries" onclick="toggleOverlayGraphic('boundaries')">Boundaries</button>
@@ -4600,7 +4605,6 @@
                 <button class="btn ghost sm ov-gfx-btn" data-gfx="toss" onclick="toggleOverlayGraphic('toss')">Toss</button>
                 <button class="btn ghost sm ov-gfx-btn" data-gfx="fixture" onclick="toggleOverlayGraphic('fixture')">Tournament / Fixture</button>
                 <button class="btn ghost sm ov-gfx-btn" data-gfx="breakdown" onclick="toggleOverlayGraphic('breakdown')">Run Breakdown</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="overend" onclick="toggleOverlayGraphic('overend')">Over-End Scorecard</button>
                 <button class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Partnership</button>
                 <button class="btn ghost sm ov-gfx-btn" data-gfx="projected" onclick="toggleOverlayGraphic('projected')">Projected Score</button>
                 <button class="btn ghost sm ov-gfx-btn" data-gfx="boundaries" onclick="toggleOverlayGraphic('boundaries')">Boundaries</button>
@@ -5183,7 +5187,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v356';
+      var APP_VERSION = 'v359';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -5794,7 +5798,18 @@
          ever dropped: a split write always lands the library BEFORE
          the first hot-only write replaces liveMatch, and a denied
          library write leaves liveMatch untouched. */
-      var HOT_KEYS = ['teamA','teamB','oversLimit','wicketsLimit','targetOverride','dlTarget','dlOvers','abandoned','pendingPenalty','venue','tossInfo','tossWinner','tossDecision','matchFormat','ballType','matchDate','matchTime','scorerEmailHash','matchKind','tournamentId','status','awaitingFinish','inningsEndReady','inningsNo','current','prevInnings','squadA','squadB','potmName','potmTeam','potmPid','squadConfirmed','finalSquadA','finalSquadB','resultText','superOver','matchId','archivedMatchId','bracketMatchId','matchGroup','matchStage','ownerUid','ownerName','updatedAt'];
+      var HOT_KEYS = ['teamA','teamB','oversLimit','wicketsLimit','targetOverride','dlTarget','dlOvers','abandoned','pendingPenalty','venue','tossInfo','tossWinner','tossDecision','matchFormat','ballType','matchDate','matchTime','scorerEmailHash','matchKind','tournamentId','status','awaitingFinish','inningsEndReady','inningsNo','current','prevInnings','squadA','squadB','potmName','potmTeam','potmPid','squadConfirmed','finalSquadA','finalSquadB','resultText','superOver','matchId','archivedMatchId','bracketMatchId','matchGroup','matchStage','ownerUid','ownerName','updatedAt','ovCardShow','ovCardAuto','ovSquadShow','ovGraphic','ovLines','ovPhase'];
+      /* The last six keys are the Overlay Commands (v359): the
+         scorer's Show Scorecard / Over-End Scorecard switches
+         (ovCardShow, ovCardAuto), the Team Squad switch
+         (ovSquadShow), the Big Screen graphic (ovGraphic), the
+         Bottom Line command selection (ovLines) and the P1/P2/P3
+         badge mark (ovPhase). They MUST stay in HOT_KEYS: the
+         overlay page is a separate device reading only what the
+         scorer's pushes carry, and a flag left out of this list
+         changes on the control phone alone and never reaches the
+         OBS overlay — the buttons looked alive while nothing
+         synced (the v358 defect this fixes). */
       var COLD_KEYS = ['nicknames','players','playerIds','teamRegistry','teamLogos','singleFixtures','pausedMatches','lastFinishedSingle','tournamentsArchive','myTeams','tournament'];
       var fbLibRef = null;      /* the liveLibrary node */
       var fbHotState = null;    /* the last liveMatch payload Firebase is known to hold (hot-only, or a legacy whole state) */
@@ -8144,7 +8159,7 @@
         S.ovLines = S.ovLines.filter(function(k, ix){ return OV_LINE_KEYS.indexOf(k) > -1 && S.ovLines.indexOf(k) === ix; });
         /* Overlay full graphics (v356): a single command key, or
            empty for none — anything else is dropped. */
-        if (typeof S.ovGraphic !== 'string' || ['toss','fixture','breakdown','overend','partnership','projected','boundaries','venue','lastwicket','nextbat','chase'].indexOf(S.ovGraphic) === -1) S.ovGraphic = '';
+        if (typeof S.ovGraphic !== 'string' || ['toss','fixture','breakdown','partnership','projected','boundaries','venue','lastwicket','nextbat','chase'].indexOf(S.ovGraphic) === -1) S.ovGraphic = '';
         /* Nicknames: an array of {t, n, k} entries. Firebase hands
            arrays back as objects with numeric keys when it feels like
            it, and older states carry no field at all — coerce both. */
@@ -30043,10 +30058,14 @@
         toast(S.ovSquadShow ? '👥 Team Squad is now showing on the overlay' : '👥 Team Squad hidden on the overlay');
       }
       /* ---------- overlay full graphics (v356) ----------
-         The eleven Graphics commands: Toss, Tournament / Fixture,
-         Run Breakdown, Over-End Scorecard, Partnership, Projected
-         Score, Boundaries, Field Name, Last Wicket, Next to Bat
-         and Need Runs. One at a time: the pick lives in the synced
+         The ten Graphics commands: Toss, Tournament / Fixture,
+         Run Breakdown, Partnership, Projected Score, Boundaries,
+         Field Name, Last Wicket, Next to Bat and Need Runs. (The
+         over-end scorecard is not one of them: it is the Big
+         Screen section's own Over-End Scorecard auto switch,
+         beside the manual Show Scorecard switch — v358 removed
+         the duplicate graphic button that pinned the same panel.)
+         One at a time: the pick lives in the synced
          match state (S.ovGraphic), and the chosen panel replaces
          the scorecard / squad panel under the bar, drawn in the
          reference broadcasts' graphic style (see the .ov-gfx
@@ -30058,7 +30077,6 @@
         { k: 'toss', label: 'Toss' },
         { k: 'fixture', label: 'Tournament / Fixture' },
         { k: 'breakdown', label: 'Run Breakdown' },
-        { k: 'overend', label: 'Over-End Scorecard' },
         { k: 'partnership', label: 'Partnership' },
         { k: 'projected', label: 'Projected Score' },
         { k: 'boundaries', label: 'Boundaries' },
@@ -30081,7 +30099,6 @@
       }
       function overlayGraphicHTML(inn){
         var k = S.ovGraphic;
-        if (k === 'overend') return overlayCardHTML(inn);
         var teamL = S.teamA || (inn && inn.battingTeam) || 'Team 1';
         var teamR = S.teamB || (inn && inn.bowlingTeam) || 'Team 2';
         var t = target();
