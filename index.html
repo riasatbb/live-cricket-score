@@ -457,20 +457,38 @@
          and a small dark-magenta tag in its top-right corner (the
          innings — or FREE HIT / SO when those apply); a white block
          follows with CURRENT + the run rate (TARGET + the target
-         in a chase); and a deep-indigo block fills the rest in two
-         rows — the two batters and the bowler on top (names and
-         figures white, balls / overs in muted grey, a yellow bat
-         icon on the striker), and underneath, split by a thin
-         violet rule, the batting team's full name (the chase
+         in a chase); and a deep-indigo block fills the rest as TWO
+         sections split by a full-height vertical rule — the
+         batting section (the two batters on top, names and figures
+         white, balls in muted grey, a yellow bat icon on the
+         striker; underneath, split by a thin violet rule, the
+         bottom line: the batting team's full name beside the
+         innings' 0s / 1s / 2s-3s / 4s-6s counts, the chase
          equation, the innings-break line or the result in its
-         place) beside the innings' 0s / 1s / 2s-3s / 4s-6s counts
-         and this over's deliveries as small violet chips. The
+         place) and the bowling section, fully separate (the bowler
+         on top, his figures beside him; underneath, this over's
+         deliveries as plain white figures starting at the
+         section's left edge). The bottom line never crosses into
+         the bowling section. The
          bowler is always named — at an over change, before the
          next bowler is picked, it falls back to the bowler of the
          last ball bowled, with figures as "0-40 9.5" (no
          parentheses). Everything is driven by the live state in
          overlayHTML(), so the OBS browser source updates ball by
-         ball with no refresh. */
+         ball with no refresh.
+         v363 — matched to the two reference bugs pixel by pixel:
+         the palette is sampled from the photos (score block
+         #4a00b4 → #29057a, abbreviation and overs number in the
+         bright cyan #63e6ff, the score in the pale yellow
+         #fbf75c, the main block #2c009c → #1a005f); the section
+         rule between batting and bowling runs the FULL height
+         of the main block in solid white; the thin row rule
+         runs under the batters only — the bowling section is
+         one undivided block, the bowler over this over's balls;
+         the sections divide the main block about 66 / 34 as in
+         the photos; and a boundary (4 / 6) or wicket ball in
+         this over prints in the broadcast yellow #ffd83d while
+         every other delivery stays white. */
       .overlay-stage{border-radius:var(--radius);padding:26px 14px;background:
         repeating-conic-gradient(#3a3f3a 0% 25%, #313631 0% 50%) 0 0/28px 28px;
         display:flex;align-items:flex-end;justify-content:center;min-height:230px;border:1px solid var(--line)}
@@ -478,6 +496,10 @@
       body.ov-clean main{padding-left:0;padding-right:0}
       body.overlay-only main{padding-left:0;padding-right:0}
       body.overlay-only .overlay-stage{background:transparent;border:none;border-radius:0;padding:0;min-height:0}
+      /* No control of any kind sits on the overlay page (v361):
+         it is the viewers' PRISM surface, so the scoreboard is
+         the only thing on it — every overlay command lives in
+         the Scorer Console's Overlay Commands panel. */
       /* The bar is ONE fixed design canvas, 1240 units wide: caps,
          fonts and ball chips are laid out once at that size and
          the whole bar is then scaled as a single unit to whatever
@@ -487,26 +509,26 @@
          always spans the full width edge to edge. */
       .ov-fit{position:relative;width:100%}
       .lowerthird{position:absolute;left:0;top:0;width:1240px;color:#fff;font-family:"Barlow",system-ui,sans-serif;filter:drop-shadow(0 10px 24px rgba(0,0,0,.5));transform-origin:0 0}
-      .ov-bar{display:flex;align-items:stretch;height:76px;border-radius:10px;overflow:hidden;background:#150847}
+      .ov-bar{display:flex;align-items:stretch;height:76px;border-radius:10px;overflow:hidden;background:#1d0066}
       /* Grey end-caps, as in the reference: a flat grey block at
          each end of the bar with the team's logo centred on it
          (batting team left, fielding team right); without a logo,
          the team's short name sits there instead. */
-      .ov-flag{flex:none;width:62px;position:relative;display:flex;align-items:center;justify-content:center;padding:4px 6px;background:linear-gradient(180deg,#9d9db2,#83839b)}
-      .ov-flag img{position:relative;z-index:1;max-width:48px;max-height:42px;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+      .ov-flag{flex:none;width:50px;position:relative;display:flex;align-items:center;justify-content:center;padding:4px 5px;background:linear-gradient(180deg,#9d9db2,#83839b)}
+      .ov-flag img{position:relative;z-index:1;max-width:40px;max-height:42px;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
       .ov-flag .ov-badge{position:relative;z-index:1;color:#2a0a5e;display:flex;align-items:center;justify-content:center;font-family:"Barlow",sans-serif;font-size:17px;font-weight:800;letter-spacing:.02em;text-align:center;line-height:1.05;padding:4px}
       /* The violet score block: the batting team's abbreviation
          in cyan beside the score in yellow, the overs centred
          underneath, and the small tag in the top-right corner.
          Soft magenta and cyan glows in the corners stand in for
          the reference's light-swoosh artwork. */
-      .ov-score{flex:none;width:196px;position:relative;display:flex;flex-direction:column;justify-content:center;padding:6px 12px 8px;background:linear-gradient(155deg,#7b2ff7 0%,#5b21b6 48%,#2a0a8f 100%);overflow:hidden}
+      .ov-score{flex:none;width:196px;position:relative;display:flex;flex-direction:column;justify-content:center;padding:6px 12px 8px;background:linear-gradient(158deg,#4a00b4 0%,#3a07a8 45%,#29057a 100%);overflow:hidden}
       .ov-score::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 65% 90% at 88% 115%,rgba(255,64,190,.38),transparent 60%),radial-gradient(ellipse 55% 80% at 6% -20%,rgba(64,200,255,.28),transparent 60%);pointer-events:none}
       .ov-score .r1{position:relative;display:flex;align-items:baseline;gap:10px;min-width:0}
-      .ov-score .abbr{font-family:"Barlow",sans-serif;font-size:27px;font-weight:800;letter-spacing:.01em;color:#2fd6f7;text-transform:uppercase;line-height:1;white-space:nowrap;min-width:0;overflow:hidden}
-      .ov-score .score{font-family:"Barlow",sans-serif;font-size:36px;font-weight:800;line-height:.95;letter-spacing:.01em;color:#ffe93c;white-space:nowrap;font-variant-numeric:tabular-nums}
+      .ov-score .abbr{font-family:"Barlow",sans-serif;font-size:27px;font-weight:800;letter-spacing:.01em;color:#63e6ff;text-transform:uppercase;line-height:1;white-space:nowrap;min-width:0;overflow:hidden}
+      .ov-score .score{font-family:"Barlow",sans-serif;font-size:36px;font-weight:800;line-height:.95;letter-spacing:.01em;color:#fbf75c;white-space:nowrap;font-variant-numeric:tabular-nums}
       .ov-score .r2{position:relative;margin-top:4px;text-align:center;font-family:"Barlow",sans-serif;white-space:nowrap}
-      .ov-score .r2 .ovn{font-size:22px;font-weight:800;color:#2fd6f7;font-variant-numeric:tabular-nums}
+      .ov-score .r2 .ovn{font-size:22px;font-weight:800;color:#63e6ff;font-variant-numeric:tabular-nums}
       .ov-score .r2 .ovl{font-size:17px;font-weight:700;color:#fff;letter-spacing:.06em;margin-left:6px}
       /* The corner badge: ONLY the phase (P1 / P2 / P3) the
          scorer has marked from the controls — it is never
@@ -519,13 +541,25 @@
       .ov-rate{flex:none;width:110px;background:#fff;color:#0b0b16;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6px 10px}
       .ov-rate .lab{font-family:"Barlow",sans-serif;font-size:16px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;line-height:1.1}
       .ov-rate .val{font-family:"Barlow",sans-serif;font-size:31px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
-      /* The deep-indigo main block: two rows split by a thin
-         violet rule, with faint violet fan glows rising into its
-         bottom corners, as in the reference. */
-      .ov-main{flex:1 1 0;min-width:0;position:relative;display:flex;flex-direction:column;background:linear-gradient(180deg,#22106b,#150847 70%);padding:0 20px}
+      /* The deep-indigo main block: the batting section and the
+         bowling section side by side, split by a full-height
+         vertical rule, exactly as the references divide them.
+         Each section stacks its own two rows split by the thin
+         violet rule; faint violet fan glows rise into the main
+         block's bottom corners. */
+      .ov-main{flex:1 1 0;min-width:0;position:relative;display:flex;flex-direction:row;background:linear-gradient(180deg,#2c009c 0%,#24008a 55%,#1a005f 100%);padding:0 20px}
       .ov-main::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 34% 95% at 0% 118%,rgba(124,58,237,.32),transparent 62%),radial-gradient(ellipse 34% 95% at 100% 118%,rgba(124,58,237,.32),transparent 62%);pointer-events:none}
+      .ov-sec{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+      .ov-sec.bat{flex:1.95 1 0;padding-right:15px}
+      .ov-sec.bowl{flex:1 1 0;padding-left:15px}
+      .ov-secdiv{flex:none;width:1px;align-self:stretch;margin:0;background:rgba(255,255,255,.55)}
       .ov-r1{position:relative;flex:1.22 1 0;display:flex;align-items:center;min-height:0;min-width:0}
-      .ov-r2{position:relative;flex:1 1 0;display:flex;align-items:center;border-top:1px solid rgba(167,139,250,.4);min-height:0;min-width:0}
+      .ov-r2{position:relative;flex:1 1 0;display:flex;align-items:center;border-top:1px solid rgba(178,148,255,.5);min-height:0;min-width:0}
+      /* The bowling section is ONE undivided block, exactly as
+         in the references: the thin row rule runs under the
+         batters only and never crosses into the bowler's
+         section, whose two rows share the open indigo. */
+      .ov-sec.bowl .ov-r2{border-top:none}
       /* One name-and-figures group of the top row: the striker's
          group leads with the yellow bat icon; the figures sit at
          the group's right edge — runs big and white, balls (or
@@ -536,7 +570,7 @@
       .ov-grp .nm{font-family:"Barlow",sans-serif;font-size:25px;font-weight:800;letter-spacing:.02em;color:#fff;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0}
       .ov-grp .fig{margin-left:auto;display:flex;align-items:baseline;gap:8px;flex:none}
       .ov-grp .r{font-family:"Barlow",sans-serif;font-size:25px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
-      .ov-grp .b{font-family:"Barlow",sans-serif;font-size:17px;font-weight:600;color:#b7bad2;font-variant-numeric:tabular-nums}
+      .ov-grp .b{font-family:"Barlow",sans-serif;font-size:17px;font-weight:600;color:#bcc0da;font-variant-numeric:tabular-nums}
       .ov-div{flex:none;width:1px;align-self:stretch;margin:9px 15px;background:rgba(255,255,255,.3)}
       .ov-r2 .ov-div{margin:7px 13px}
       /* Bottom row of the main block: the batting team's full
@@ -544,34 +578,49 @@
          result takes its place when one applies — then the
          innings' run-shape counts, labels muted and values big
          and white, the groups split by thin vertical rules. */
-      .ov-teamname{font-family:"Barlow",sans-serif;font-size:19px;font-weight:600;letter-spacing:.04em;color:#ccd0e6;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:none;max-width:238px}
-      .ov-eq{font-family:"Barlow",sans-serif;font-size:19px;font-weight:800;letter-spacing:.03em;color:#ffe93c;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:1 1 0}
+      .ov-teamname{font-family:"Barlow",sans-serif;font-size:19px;font-weight:500;letter-spacing:.04em;color:#e2e4f3;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:0 1 auto;max-width:238px}
+      .ov-eq{font-family:"Barlow",sans-serif;font-size:19px;font-weight:800;letter-spacing:.03em;color:#fbf75c;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:1 1 0}
       /* The chase equation, as in the 2nd-innings reference:
          "SRI LANKA A NEED 52 RUNS OFF 135 BALLS" — white, centred
          across the batters' span, in place of the team name and
          the run-shape counts. */
       .ov-eq.need{color:#fff;font-weight:700;letter-spacing:.05em;text-align:center}
       .ov-stat{display:flex;align-items:baseline;gap:7px;flex:none;font-family:"Barlow",sans-serif;white-space:nowrap}
-      .ov-stat i{font-style:normal;font-size:16px;font-weight:600;color:#a7abc4}
+      .ov-stat i{font-style:normal;font-size:16px;font-weight:600;color:#b4b9d4}
       .ov-stat b{font-size:22px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
-      /* This over's deliveries as small violet chips at the
-         bottom row's right edge, under the bowler — each ball as
-         it fell: a dot shows as a white ring (the ball icon of
-         the reference), a wide as WD, a boundary in yellow, and
-         a wicket chip turns red. An over bloated with extras
-         steps the chips down a size instead of ever wrapping
-         or spilling. */
-      .ov-chips{margin-left:auto;display:flex;gap:5px;align-items:center;flex:none;padding-left:14px}
-      .ov-chip{min-width:26px;height:26px;padding:0 6px;border-radius:4px;background:rgba(139,92,246,.35);color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Barlow",sans-serif;font-size:16px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-      .ov-chip.wkt{background:#d21f3c}
-      .ov-chip.bnd{color:#ffe93c}
-      .ov-chip .ring{width:13px;height:13px;border-radius:50%;border:3px solid #fff;background:radial-gradient(circle,#fff 0 1.8px,transparent 2.4px);box-sizing:border-box;display:block}
-      .ov-chips.sm{gap:4px}
-      .ov-chips.sm .ov-chip{min-width:24px;height:25px;font-size:14px;padding:0 5px}
-      .ov-chips.sm .ov-chip .ring{width:11px;height:11px;border-width:2.5px}
-      .ov-chips.xs{gap:3px}
-      .ov-chips.xs .ov-chip{min-width:21px;height:23px;font-size:12.5px;padding:0 4px}
-      .ov-chips.xs .ov-chip .ring{width:10px;height:10px;border-width:2px}
+      /* The Partnership bottom line's pair of names (v365, the
+         user's sample): white and semi-bold at the label size,
+         then the stand's runs big and bold with the balls
+         smaller and muted beside them — "MAHIDUL - SHAHADAT
+         22* 52" — the same figures rhythm as the top row. */
+      .ov-stat .pn{font-size:19px;font-weight:600;color:#fff;text-transform:uppercase;white-space:nowrap}
+      .ov-stat .bl{font-size:17px;font-weight:600;color:#bcc0da;font-variant-numeric:tabular-nums}
+      /* This over's deliveries in the bowling section's own
+         bottom row, under the bowler, starting at the section's
+         LEFT edge — plain bold figures exactly as in the two
+         reference bugs ("1 WD 1 WD 2 1 1"), never in boxes —
+         white, except a boundary (4 / 6) or a wicket, which
+         prints in the broadcast yellow (see .ov-ball.hot):
+         a dot ball shows as a white ring (the ball icon of the
+         references), a wide as WD, a wicket as W. An over bloated
+         with extras steps the figures down a size instead of ever
+         wrapping or spilling. They are always on the bar, so no
+         bottom-line command exists for them. (Own class names:
+         the Overs tab's .ov-chip boxes must never leak in here.) */
+      .ov-balls{display:flex;gap:11px;align-items:center;flex:none}
+      .ov-ball{color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Barlow",sans-serif;font-size:20px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+      /* A boundary (4 / 6) or a wicket ball prints in the
+         broadcast yellow, as in the references (the yellow 4
+         under SADAQAT, the yellow Ws under ALI RAZA); every
+         other delivery stays white. */
+      .ov-ball.hot{color:#ffd83d}
+      .ov-ball .ring{width:15px;height:15px;border-radius:50%;border:3px solid #fff;background:radial-gradient(circle,#fff 0 2px,transparent 2.6px);box-sizing:border-box;display:block}
+      .ov-balls.sm{gap:9px}
+      .ov-balls.sm .ov-ball{font-size:18px}
+      .ov-balls.sm .ov-ball .ring{width:13px;height:13px;border-width:2.5px}
+      .ov-balls.xs{gap:7px}
+      .ov-balls.xs .ov-ball{font-size:16px}
+      .ov-balls.xs .ov-ball .ring{width:11px;height:11px;border-width:2px}
       /* ---------- overlay event animations ----------
          A broadcast celebration in the bar's own violet / indigo
          family: a full-width deep-indigo strip sweeps over the
@@ -600,17 +649,27 @@
          S.ovCardAuto), at the innings break and after the match,
          or whenever the admin turns it on (S.ovCardShow) — the
          two state flags sync through Firebase, so the scorer's
-         tap reaches the OBS overlay. It lives INSIDE the scaled
+         tap reaches the overlay. It lives INSIDE the scaled
          design canvas, so it scales with the bar at every size.
-         In the same violet / indigo family as the bar: a
-         deep-indigo card headed by the team name and the match
-         line, rotating through its three sections — BATTING
-         (not-out batters on violet), BOWLING (violet column
-         header, fall of wickets strip) and PARTNERSHIPS (the
-         current stand on violet, still to bat below) — over a
-         fixed bottom bar: EXTRAS | big score | OVERS, split by
-         zigzag edges. Built by overlayCardHTML(). */
-      .ov-card{margin-top:14px;background:linear-gradient(180deg,#2a1065,#150847);color:#fff;border-radius:12px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+         Drawn exactly as the reference broadcast cards (v361):
+         a deep violet / indigo panel with the vertical
+         "TEAM A v TEAM B" banner down the left edge; a head row
+         of rectangular section tabs — BATTING / P'SHIPS /
+         BOWLING / SUMMARY, the live one in blue, the rest dark —
+         with the tournament / match title at the right and the
+         batting team's logo at the far right; ONE section at a
+         time, rotating; not-out batters and the current stand
+         on solid GREEN, as the reference highlights them; and
+         a bottom strip with the FALL OF WICKETS block (cyan
+         tab, wicket numbers over their scores) beside the big
+         score in pink — "BAN A 232-8" over "50 OVERS | 14
+         EXTRAS". The SUMMARY section follows the reference's
+         summary graphic: one green-banded block per innings
+         (top batters | top bowlers) over a light-blue strip
+         carrying the result / chase equation in black.
+         Built by overlayCardHTML(). */
+      .ov-card{margin-top:14px;display:flex;background:linear-gradient(165deg,#3b1470 0%,#22106b 46%,#150847 100%);color:#fff;border-radius:12px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+      .ovc-main{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
       /* The Team Squad panel (v355, overlaySquadHTML): the two
          XIs side by side in the reference's broadcast layout — a
          vertical "TEAM A v TEAM B" banner down the left edge,
@@ -622,7 +681,10 @@
          scorer's Team Squad command (S.ovSquadShow) in place of
          the scorecard panel, inside the same scaled canvas. */
       .ov-squad{margin-top:14px;display:flex;background:linear-gradient(165deg,#3b1470 0%,#22106b 46%,#150847 100%);color:#fff;border-radius:12px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4)}
-      .ovsq-side{flex:none;width:66px;background:linear-gradient(180deg,#0d0526,#1c0b45);display:flex;align-items:center;justify-content:center;border-right:1px solid rgba(255,255,255,.14)}
+      .ovsq-side{flex:none;width:66px;position:relative;background:linear-gradient(180deg,#0d0526,#1c0b45);display:flex;align-items:center;justify-content:center;border-right:1px solid rgba(255,255,255,.14)}
+      /* The reference banner's colourful swirl, faded in at
+         its head. */
+      .ovsq-side::before{content:"";position:absolute;top:0;left:0;right:0;height:120px;background:conic-gradient(from 205deg at 50% -10%,#e33229,#f5820b,#f5d90a,#2ea84e,#1e7fd9,#7b2ff7,#e33229);opacity:.45;-webkit-mask-image:linear-gradient(180deg,#000 30%,transparent);mask-image:linear-gradient(180deg,#000 30%,transparent);pointer-events:none}
       .ovsq-side span{writing-mode:vertical-rl;transform:rotate(180deg);font-family:"Barlow Condensed",sans-serif;font-size:37px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;color:#fff}
       .ovsq-main{flex:1 1 0;min-width:0;padding:16px 22px 18px}
       .ovsq-heads{display:flex;gap:26px;margin-bottom:8px}
@@ -638,34 +700,32 @@
       .ovsq-cap{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border:1.8px solid #ffd83d;border-radius:50%;color:#ffd83d;font-size:11.5px;font-weight:800;margin-left:9px;vertical-align:2px}
       .ovsq-ico{flex:none;width:23px;height:23px;display:block}
       .ovsq-note{font-family:"Barlow Condensed",sans-serif;font-size:19px;color:#cdc9ea;padding:8px}
-      .ovc-head{display:flex;align-items:center;gap:16px;padding:16px 26px 12px}
-      .ovc-head .ov-badge{width:56px;height:56px;border-radius:50%;background:#1d0b4d;color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Barlow Condensed",sans-serif;font-size:17px;font-weight:700;letter-spacing:.03em;border:3px solid #ffd83d;text-align:center;line-height:1.05;padding:4px;flex:none}
-      .ovc-head img{max-width:64px;max-height:52px;width:auto;height:auto;object-fit:contain;display:block;flex:none}
-      .ovc-head .tt{min-width:0}
-      .ovc-head .t{font-family:"Barlow Condensed",sans-serif;font-size:34px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;line-height:1;white-space:nowrap;overflow:hidden}
-      .ovc-head .sub{display:inline-block;margin-top:5px;background:#fff;color:#2a0a5e;font-size:14.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 12px 3px;white-space:nowrap;max-width:100%;overflow:hidden}
-      .ovc-tabs{margin-left:auto;flex:none;display:flex;gap:6px}
-      .ovc-tab{font-family:"Barlow Condensed",sans-serif;font-size:15px;font-weight:700;letter-spacing:.07em;color:#c9c4ee;border:1.5px solid rgba(255,255,255,.25);border-radius:999px;padding:3px 13px 4px;text-transform:uppercase}
-      .ovc-tab.on{background:#7c3aed;border-color:#7c3aed;color:#fff}
-      .ovc-body{padding:2px 26px 6px}
+      .ovc-head{display:flex;align-items:center;gap:14px;padding:14px 22px 10px}
+      .ovc-tabs{flex:none;display:flex;gap:6px}
+      .ovc-tab{font-family:"Barlow Condensed",sans-serif;font-size:16.5px;font-weight:700;letter-spacing:.07em;color:#e8e6fa;background:rgba(8,4,28,.55);border-radius:4px;padding:5px 16px 6px;text-transform:uppercase}
+      .ovc-tab.on{background:#1e6fd9;color:#fff}
+      .ovc-title{margin-left:auto;min-width:0;text-align:right;font-family:"Barlow Condensed",sans-serif;font-size:19px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#fff;white-space:nowrap;overflow:hidden}
+      .ovc-flag{max-width:52px;max-height:38px;width:auto;height:auto;object-fit:contain;display:block;flex:none;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+      .ovc-flagchip{flex:none;background:linear-gradient(180deg,#9d9db2,#83839b);color:#2a0a5e;font-family:"Barlow Condensed",sans-serif;font-size:17px;font-weight:700;letter-spacing:.03em;padding:5px 10px;border-radius:4px}
+      .ovc-body{padding:2px 22px 6px}
       .ovc-row{display:grid;align-items:center;gap:12px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.09)}
       .ovc-row .nm{font-family:"Barlow Condensed",sans-serif;font-size:21px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0}
       .ovc-row .r{font-family:"Barlow Condensed",sans-serif;font-size:25px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
       .ovc-row .b{font-family:"Barlow Condensed",sans-serif;font-size:18px;font-weight:500;color:#b7bad2;text-align:right;font-variant-numeric:tabular-nums}
       .ovc-bat-row{grid-template-columns:minmax(0,1.05fr) minmax(0,.62fr) minmax(0,.68fr) 62px 46px}
       .ovc-bat-row .d1,.ovc-bat-row .d2{font-size:16.5px;color:#cdc9ea;white-space:nowrap;overflow:hidden;min-width:0}
-      .ovc-bat-row.notout{background:linear-gradient(90deg,#7c3aed,#5b21b6);margin:0 -10px;padding-left:20px;padding-right:20px;border-bottom-color:transparent}
+      .ovc-bat-row.notout{background:linear-gradient(90deg,#1db954,#0e8a3c);margin:0 -10px;padding-left:20px;padding-right:20px;border-bottom-color:transparent}
       .ovc-bat-row.notout .d1,.ovc-bat-row.notout .d2{color:#fff;font-weight:700;text-transform:uppercase}
-      .ovc-bat-row.notout .b{color:#e3d7ff}
+      .ovc-bat-row.notout .b{color:#dff5e6}
       .ovc-ytb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}
       .ovc-ytb .nm{font-family:"Barlow Condensed",sans-serif;font-size:19px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#e2e0f5;white-space:nowrap;overflow:hidden;padding:5px 10px;border-bottom:1px solid rgba(255,255,255,.07)}
       .ovc-sec-lab{font-family:"Barlow Condensed",sans-serif;font-size:17px;font-weight:700;letter-spacing:.09em;color:#d8b4fe;text-transform:uppercase;padding:10px 10px 4px}
       .ovc-bowl-head,.ovc-bowl-row{display:grid;grid-template-columns:minmax(0,1fr) 76px 66px 66px 92px 96px;align-items:center;gap:10px;padding:6px 10px}
-      .ovc-bowl-head{background:linear-gradient(90deg,#7c3aed,#5b21b6);font-family:"Barlow Condensed",sans-serif;font-size:16.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#fff}
-      .ovc-bowl-head span:not(:first-child){text-align:right}
+      .ovc-bowl-head{background:transparent;font-family:"Barlow Condensed",sans-serif;font-size:17.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#e8e6fa;border-bottom:1px solid rgba(255,255,255,.16)}
+      .ovc-bowl-head span:not(:first-child){text-align:center}
       .ovc-bowl-row{border-bottom:1px solid rgba(255,255,255,.09)}
       .ovc-bowl-row .nm{font-family:"Barlow Condensed",sans-serif;font-size:21px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0}
-      .ovc-bowl-row .v{font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+      .ovc-bowl-row .v{font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
       .ovc-fow-band{display:grid;gap:0;margin:0 0 4px}
       .ovc-fow-h,.ovc-fow-v{display:grid;grid-template-columns:repeat(var(--fow-n,10),1fr)}
       .ovc-fow-h{background:linear-gradient(90deg,#7c3aed,#5b21b6);font-family:"Barlow Condensed",sans-serif;font-size:15.5px;font-weight:700;color:#fff;text-align:center}
@@ -678,16 +738,65 @@
       .ovc-ps-bar i{display:block;height:100%;background:#fff}
       .ovc-ps-bar i.alt{background:#a78bfa}
       .ovc-ps-bar:empty{background:transparent}
-      .ovc-row.current{background:linear-gradient(90deg,#7c3aed,#5b21b6);margin:0 -10px;padding-left:20px;padding-right:20px;border-bottom-color:transparent}
-      .ovc-row.current .b{color:#e3d7ff}
+      .ovc-row.current{background:linear-gradient(90deg,#1db954,#0e8a3c);margin:0 -10px;padding-left:20px;padding-right:20px;border-bottom-color:transparent}
+      .ovc-row.current .b{color:#dff5e6}
       .ovc-row.current .ovc-ps-bar{background:rgba(255,255,255,.35)}
       .ovc-note{font-size:15.5px;color:#b7bad2;padding:8px 10px}
-      .ovc-bottom{display:flex;align-items:stretch;margin-top:10px;background:#fff;color:#2a0a5e}
-      .ovc-bottom .cell{display:flex;align-items:center;gap:9px;padding:9px 26px 11px;font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-      .ovc-bottom .cell .lab{color:#5a5480}
-      .ovc-bottom .cell .val{font-size:27px;color:#2a0a5e}
-      .ovc-bottom .mid{flex:1;justify-content:center;background:linear-gradient(180deg,#7c3aed,#5b21b6);color:#fff;font-size:47px;font-weight:700;line-height:1;padding:7px 30px 10px;letter-spacing:.03em;clip-path:polygon(14px 0,calc(100% - 14px) 0,calc(100% - 4px) 20%,calc(100% - 14px) 40%,calc(100% - 4px) 60%,calc(100% - 14px) 80%,calc(100% - 4px) 100%,14px 100%,4px 80%,14px 60%,4px 40%,14px 20%)}
-      .ovc-bottom .right{margin-left:auto}
+      /* The card's bottom strip, as in the references: the
+         FALL OF WICKETS block on the left (a cyan tab over the
+         wicket numbers over their scores) and the big score in
+         pink at the right, overs | extras under it in white. */
+      .ovc-bottom{display:flex;align-items:flex-end;gap:24px;margin-top:auto;padding:12px 22px 14px;border-top:1px solid rgba(255,255,255,.14)}
+      .ovc-fowblock{flex:1 1 0;min-width:0}
+      .ovc-fow-tab{display:inline-block;background:#22d3ee;color:#062a33;font-family:"Barlow Condensed",sans-serif;font-size:15px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;padding:2px 12px 3px;border-radius:3px}
+      .ovc-fow-nums,.ovc-fow-scores{display:grid;grid-template-columns:repeat(var(--fow-n,10),minmax(0,1fr));max-width:520px}
+      .ovc-fow-nums span{font-family:"Barlow Condensed",sans-serif;font-size:15px;font-weight:600;color:#9aa0c3;text-align:center;padding-top:5px}
+      .ovc-fow-scores span{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:700;color:#fff;text-align:center;line-height:1.1}
+      .ovc-extras{font-family:"Barlow Condensed",sans-serif;font-size:21px;font-weight:600;letter-spacing:.05em;color:#cdc9ea;text-transform:uppercase}
+      .ovc-bigscore{flex:none;text-align:right}
+      .ovc-bigscore .bs{font-family:"Barlow Condensed",sans-serif;font-size:44px;font-weight:700;line-height:1;color:#ff3b6b;letter-spacing:.02em;white-space:nowrap}
+      .ovc-bigscore .bo{font-family:"Barlow Condensed",sans-serif;font-size:19px;font-weight:600;letter-spacing:.05em;color:#fff;margin-top:3px;text-transform:uppercase;white-space:nowrap}
+      /* The SUMMARY section (the reference's summary graphic):
+         one green-banded block per innings — team name, overs,
+         score — over two columns, top batters | top bowlers,
+         and a light-blue strip with the result / equation. */
+      .ovc-sum-band{display:flex;align-items:center;gap:16px;background:linear-gradient(90deg,#1db954,#0e8a3c);padding:6px 14px 7px;border-radius:4px;margin-top:12px}
+      .ovc-sum-band:first-child{margin-top:2px}
+      .ovc-sum-band .tm{font-family:"Barlow Condensed",sans-serif;font-size:25px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0}
+      .ovc-sum-band .ov{margin-left:auto;font-family:"Barlow Condensed",sans-serif;font-size:19px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+      .ovc-sum-band .sc{font-family:"Barlow Condensed",sans-serif;font-size:29px;font-weight:700;line-height:1;white-space:nowrap}
+      .ovc-sum-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 34px;padding:4px 8px 2px}
+      .ovc-sum-row{display:flex;align-items:baseline;gap:10px;padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.09);font-family:"Barlow Condensed",sans-serif;min-height:37px}
+      .ovc-sum-row .nm{flex:1 1 0;min-width:0;font-size:21px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;overflow:hidden}
+      .ovc-sum-row .nm b{font-weight:800}
+      .ovc-sum-row .r{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}
+      .ovc-sum-row .b{font-size:17px;font-weight:500;color:#b7bad2;font-variant-numeric:tabular-nums}
+      .ovc-sum-strip{margin-top:12px;background:#aee7f9;color:#0b1526;font-family:"Barlow Condensed",sans-serif;font-size:23px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;text-align:center;padding:8px 16px 9px;border-radius:4px;white-space:nowrap;overflow:hidden}
+      /* The Fall of Wickets big-screen strip (v364, the 1st
+         reference): a vivid purple panel floating directly
+         ABOVE the bottom score bar — the bar stays on screen
+         under it, unlike every other big-screen command. A
+         logo block at its left, then a head row — the batting
+         team's full name in white, the total in yellow, the
+         overs, and FALL OF WICKETS at the right — over a grid
+         of the wickets: the ordinal (1st, 2nd …) small over
+         the team total at which that wicket fell, big and
+         white. Built by overlayFowStripHTML(). */
+      .ov-fowstrip{width:820px;max-width:100%;margin:0 auto 12px;display:flex;align-items:stretch;background:linear-gradient(180deg,#8b2fd6 0%,#6d28d9 55%,#5b21b6 100%);border-radius:10px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4);color:#fff;font-family:"Barlow",system-ui,sans-serif}
+      .ov-fowstrip .flag{flex:none;width:98px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.04));padding:8px 6px}
+      .ov-fowstrip .flag img{max-width:74px;max-height:58px;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+      .ov-fowstrip .flag .ov-badge{color:#fff;font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:800;letter-spacing:.02em;text-align:center;line-height:1.05}
+      .ov-fowstrip .main{flex:1 1 0;min-width:0;padding:12px 24px 14px}
+      .ov-fowstrip .head{display:flex;align-items:baseline;gap:14px;min-width:0}
+      .ov-fowstrip .tm{font-size:29px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0}
+      .ov-fowstrip .sc{font-size:38px;font-weight:800;line-height:1;color:#ffd83d;font-variant-numeric:tabular-nums}
+      .ov-fowstrip .ov{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+      .ov-fowstrip .cap{margin-left:auto;font-size:19px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+      .ov-fowstrip .grid{display:grid;grid-template-columns:repeat(var(--fow-n,10),minmax(0,1fr));margin-top:9px;border-top:1px solid rgba(255,255,255,.28);padding-top:8px}
+      .ov-fowstrip .cell{display:block;text-align:center;min-width:0}
+      .ov-fowstrip .cell .o{display:block;font-size:16px;font-weight:600;color:#e6dcff}
+      .ov-fowstrip .cell .s{display:block;font-size:30px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+      .ov-fowstrip .note{font-size:20px;font-weight:600;color:#e6dcff;margin-top:9px;border-top:1px solid rgba(255,255,255,.28);padding-top:9px}
       /* Scorer-centre overlay commands panel: it opens from the
          pad's ball button and carries every overlay command —
          the two scorecard switches and the P1 / P2 / P3 badge
@@ -745,6 +854,17 @@
       .ovgfx-p .fig{font-family:"Barlow Condensed",sans-serif;font-size:46px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
       .ovgfx-p .fig small{font-size:26px;font-weight:600;color:#b7bad2}
       .ovgfx-mid{flex:none;align-self:center;font-family:"Barlow Condensed",sans-serif;font-size:19px;font-weight:700;letter-spacing:.09em;color:#ffd83d;text-transform:uppercase}
+      /* The Partnership graphic's reference layout (v361):
+         the stand's runs huge in the middle with the balls
+         under it, then a dark strip along the panel's foot —
+         one batter's name and figures at each end, the word
+         CONTRIBUTION in yellow between them. */
+      .ovgfx-balls{font-family:"Barlow Condensed",sans-serif;font-size:34px;font-weight:600;letter-spacing:.05em;color:#cdc9ea;text-transform:uppercase;margin-top:2px}
+      .ovgfx-balls b{font-size:52px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+      .ovgfx-strip{display:flex;align-items:center;gap:26px;margin:20px -30px -24px;background:rgba(8,4,28,.55);border-top:1px solid rgba(255,255,255,.16);padding:14px 30px 16px;text-align:left}
+      .ovgfx-strip .ovgfx-p .nm{font-size:27px}
+      .ovgfx-strip .ovgfx-p.r{text-align:right}
+      .ovgfx-strip .ovgfx-p .fig{font-size:44px}
       .ovgfx-bars{margin-top:16px;text-align:left}
       .ovgfx-bar{display:flex;align-items:center;gap:14px;padding:5px 0}
       .ovgfx-bar .bl{flex:none;width:52px;font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;color:#cdc9ea}
@@ -753,6 +873,24 @@
       .ovgfx-bar .bv{flex:none;width:110px;text-align:right;font-family:"Barlow Condensed",sans-serif;font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}
       .ovgfx-names{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 34px;margin-top:14px;text-align:left}
       .ovgfx-names .nm{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#e2e0f5;white-space:nowrap;overflow:hidden;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,.1)}
+      /* The Need Runs (target) graphic, exactly as the
+         reference (v361): a centred panel — the batting team's
+         logo on a pale block at the left, a violet header bar
+         with the team name, a deep-navy strip under it with
+         TARGET | OVERS | REQUIRED RR (small light labels over
+         big white figures), and a light-blue foot strip with
+         the chase equation in black. */
+      .ov-tgt{margin:14px auto 0;max-width:720px;display:flex;background:linear-gradient(180deg,#2a1065,#150847);color:#fff;border-radius:10px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+      .ovtgt-flag{flex:none;width:104px;background:linear-gradient(160deg,#e8e6f5,#c9c4ee);display:flex;align-items:center;justify-content:center;padding:10px}
+      .ovtgt-flag img{max-width:78px;max-height:64px;width:auto;height:auto;object-fit:contain;display:block}
+      .ovtgt-flag .ov-badge{color:#2a0a5e;font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:800;letter-spacing:.02em;text-align:center;line-height:1.05}
+      .ovtgt-main{flex:1 1 0;min-width:0}
+      .ovtgt-head{background:linear-gradient(90deg,#7b2ff7,#5b21b6);font-family:"Barlow Condensed",sans-serif;font-size:31px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:9px 22px 10px;white-space:nowrap;overflow:hidden}
+      .ovtgt-stats{display:flex;background:#131038}
+      .ovtgt-stat{flex:1 1 0;text-align:center;padding:10px 8px 12px}
+      .ovtgt-stat .lab{display:block;font-family:"Barlow Condensed",sans-serif;font-size:15.5px;font-weight:700;letter-spacing:.08em;color:#a7abc4;text-transform:uppercase}
+      .ovtgt-stat .val{display:block;font-family:"Barlow Condensed",sans-serif;font-size:40px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+      .ovtgt-strip{background:#aee7f9;color:#0b1526;font-family:"Barlow Condensed",sans-serif;font-size:21px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;text-align:center;padding:6px 14px 7px;white-space:nowrap;overflow:hidden}
       .steps{counter-reset:st;display:grid;gap:12px}
       .step{display:flex;gap:12px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:13px 14px}
       .step-n{counter-increment:st;flex:none;width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px}
@@ -2099,7 +2237,7 @@
       .ov-score{margin-top:9px;font-size:14.5px;color:#a8a8a8;font-variant-numeric:tabular-nums}
       .ov-mid{padding:12px 12px 14px;border-right:1px dashed #3d3d3d;min-width:0}
       .ov-toline{font-size:14.5px;line-height:1.45;color:#cfcfcf;margin-bottom:10px;word-break:break-word}
-      .ov-chips{display:flex;flex-wrap:wrap;gap:6px}
+      .ov-chips{display:flex;flex-wrap:wrap;gap:6px;padding-left:14px}
       .ov-chip{flex:none;min-width:34px;height:34px;padding:0 5px;border-radius:8px;background:#383838;color:#fff;font-size:14.5px;font-weight:600;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
       .ov-chip.c4{background:#4a90c2}
       .ov-chip.c6{background:#bf5bbf}
@@ -3982,11 +4120,12 @@
               <div class="ov-cmd-sec">
                 <div class="hd">Bottom Line Command</div>
                 <div class="btns">
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="runrate" onclick="toggleOverlayLine('runrate')">Run Rate</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="boundaries" onclick="toggleOverlayLine('boundaries')">Boundaries</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="projected" onclick="toggleOverlayLine('projected')">Projected Score</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="partnership" onclick="toggleOverlayLine('partnership')">Partnership</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="thisover" onclick="toggleOverlayLine('thisover')">This Over</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="projected" onclick="toggleOverlayLine('projected')">Projected</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="breakdown" onclick="toggleOverlayLine('breakdown')">Breakdown</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="chase" onclick="toggleOverlayLine('chase')">Chase / RRR</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="chase" onclick="toggleOverlayLine('chase')">Need Runs</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="breakdown" onclick="toggleOverlayLine('breakdown')">Run Breakdown</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="lastwicket" onclick="toggleOverlayLine('lastwicket')">Last Wicket</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="extras" onclick="toggleOverlayLine('extras')">Extras</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="last5" onclick="toggleOverlayLine('last5')">Last 5 Overs</button>
@@ -4003,7 +4142,11 @@
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="toss" onclick="toggleOverlayGraphic('toss')">Toss</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="fixture" onclick="toggleOverlayGraphic('fixture')">Tournament / Fixture</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="breakdown" onclick="toggleOverlayGraphic('breakdown')">Run Breakdown</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Partnership</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="fow" onclick="toggleOverlayGraphic('fow')">Fall of Wickets</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardsum" onclick="toggleOverlayGraphic('cardsum')">Summary</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Current Partnership</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardbowl" onclick="toggleOverlayGraphic('cardbowl')">Bowling Scorecard</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardbat" onclick="toggleOverlayGraphic('cardbat')">Batting Scorecard</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="projected" onclick="toggleOverlayGraphic('projected')">Projected Score</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="boundaries" onclick="toggleOverlayGraphic('boundaries')">Boundaries</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="venue" onclick="toggleOverlayGraphic('venue')">Field Name</button>
@@ -4562,60 +4705,16 @@
         </div>
       </section>
 
-      <!-- ================= OVERLAY ================= -->
+      <!-- ================= OVERLAY =================
+           Display ONLY (v361): this page is what the viewers
+           see through PRISM, so it carries nothing but the
+           scoreboard — no heading, no badge row, no command
+           panel, no buttons of any kind. Every overlay command
+           lives in the Scorer Console's Overlay Commands panel
+           and reaches this page through the synced match state;
+           the page itself always opens in clean (transparent)
+           mode, however it is arrived at. -->
       <section class="view" id="view-overlay">
-        <div class="clean-top" id="overlayBackTop">
-          <button type="button" class="clean-back" onclick="setView('scorer')" aria-label="Back to Scorer Console">🔙</button>
-          <h2>Broadcast Overlay</h2>
-        </div>
-        <div class="card" id="overlayHelp">
-          <h2>Broadcast Overlay</h2>
-          <div class="rowflex">
-            <button class="btn gold sm" id="btnClean" onclick="toggleClean()">Enable Overlay Only (Transparent) Mode</button>
-          </div>
-          <div class="rowflex" style="margin-top:10px">
-            <span class="note" style="font-weight:700">Badge:</span>
-            <button class="btn ghost sm ov-phase-btn" data-phase="" onclick="setOverlayPhase('')">Off</button>
-            <button class="btn ghost sm ov-phase-btn" data-phase="P1" onclick="setOverlayPhase('P1')">P1</button>
-            <button class="btn ghost sm ov-phase-btn" data-phase="P2" onclick="setOverlayPhase('P2')">P2</button>
-            <button class="btn ghost sm ov-phase-btn" data-phase="P3" onclick="setOverlayPhase('P3')">P3</button>
-          </div>
-          <div class="ov-cmd-cols">
-            <div class="ov-cmd-sec">
-              <div class="hd">Bottom Line Command</div>
-              <div class="btns">
-                <button class="btn ghost sm ov-line-btn" data-line="partnership" onclick="toggleOverlayLine('partnership')">Partnership</button>
-                <button class="btn ghost sm ov-line-btn" data-line="thisover" onclick="toggleOverlayLine('thisover')">This Over</button>
-                <button class="btn ghost sm ov-line-btn" data-line="projected" onclick="toggleOverlayLine('projected')">Projected</button>
-                <button class="btn ghost sm ov-line-btn" data-line="breakdown" onclick="toggleOverlayLine('breakdown')">Breakdown</button>
-                <button class="btn ghost sm ov-line-btn" data-line="chase" onclick="toggleOverlayLine('chase')">Chase / RRR</button>
-                <button class="btn ghost sm ov-line-btn" data-line="lastwicket" onclick="toggleOverlayLine('lastwicket')">Last Wicket</button>
-                <button class="btn ghost sm ov-line-btn" data-line="extras" onclick="toggleOverlayLine('extras')">Extras</button>
-                <button class="btn ghost sm ov-line-btn" data-line="last5" onclick="toggleOverlayLine('last5')">Last 5 Overs</button>
-                <button class="btn ghost sm ov-line-btn" data-line="milestone" onclick="toggleOverlayLine('milestone')">Milestone</button>
-                <button class="btn ghost sm ov-line-btn" data-line="toss" onclick="toggleOverlayLine('toss')">Toss / Result</button>
-              </div>
-            </div>
-            <div class="ov-cmd-sec">
-              <div class="hd">Big Screen Command</div>
-              <div class="btns">
-                <button class="btn ghost sm" id="ovCardBtn" onclick="toggleOverlayCard()">📋 Show Scorecard on Overlay</button>
-                <button class="btn ghost sm" id="ovCardAutoBtn" onclick="toggleOverlayCardAuto()">Over-End Scorecard: On</button>
-                <button class="btn ghost sm" id="ovSquadBtn" onclick="toggleOverlaySquad()">👥 Show Team Squad</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="toss" onclick="toggleOverlayGraphic('toss')">Toss</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="fixture" onclick="toggleOverlayGraphic('fixture')">Tournament / Fixture</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="breakdown" onclick="toggleOverlayGraphic('breakdown')">Run Breakdown</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Partnership</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="projected" onclick="toggleOverlayGraphic('projected')">Projected Score</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="boundaries" onclick="toggleOverlayGraphic('boundaries')">Boundaries</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="venue" onclick="toggleOverlayGraphic('venue')">Field Name</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="lastwicket" onclick="toggleOverlayGraphic('lastwicket')">Last Wicket</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="nextbat" onclick="toggleOverlayGraphic('nextbat')">Next to Bat</button>
-                <button class="btn ghost sm ov-gfx-btn" data-gfx="chase" onclick="toggleOverlayGraphic('chase')">Need Runs</button>
-              </div>
-            </div>
-          </div>
-        </div>
         <div class="overlay-stage" id="overlayStage"><div id="overlayMain" style="width:100%;display:flex;justify-content:center"></div></div>
       </section>
     </main>
@@ -5187,7 +5286,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v359';
+      var APP_VERSION = 'v365';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -8155,11 +8254,11 @@
           if (S.ovLines && typeof S.ovLines === 'object') S.ovLines = Object.keys(S.ovLines).sort().map(function(k){ return S.ovLines[k]; });
           else S.ovLines = [];
         }
-        var OV_LINE_KEYS = ['partnership','thisover','projected','breakdown','chase','lastwicket','extras','last5','milestone','toss'];
+        var OV_LINE_KEYS = ['runrate','boundaries','partnership','projected','breakdown','chase','lastwicket','extras','last5','milestone','toss'];
         S.ovLines = S.ovLines.filter(function(k, ix){ return OV_LINE_KEYS.indexOf(k) > -1 && S.ovLines.indexOf(k) === ix; });
         /* Overlay full graphics (v356): a single command key, or
            empty for none — anything else is dropped. */
-        if (typeof S.ovGraphic !== 'string' || ['toss','fixture','breakdown','partnership','projected','boundaries','venue','lastwicket','nextbat','chase'].indexOf(S.ovGraphic) === -1) S.ovGraphic = '';
+        if (typeof S.ovGraphic !== 'string' || ['fow','cardsum','cardbat','cardbowl','toss','fixture','breakdown','partnership','projected','boundaries','venue','lastwicket','nextbat','chase'].indexOf(S.ovGraphic) === -1) S.ovGraphic = '';
         /* Nicknames: an array of {t, n, k} entries. Firebase hands
            arrays back as objects with numeric keys when it feels like
            it, and older states carry no field at all — coerce both. */
@@ -29756,7 +29855,7 @@
         function closeStand(current){
           if (pair.length >= 2 && (stand.runs > 0 || stand.balls > 0 || current)){
             var fa = stand.bat[pair[0]], fb = stand.bat[pair[1]];
-            out.push({ p1: pair[0], p2: pair[1], r1: fa ? fa.runs : 0, r2: fb ? fb.runs : 0, runs: stand.runs, balls: stand.balls, current: !!current });
+            out.push({ p1: pair[0], p2: pair[1], r1: fa ? fa.runs : 0, r2: fb ? fb.runs : 0, b1: fa ? fa.balls : 0, b2: fb ? fb.balls : 0, runs: stand.runs, balls: stand.balls, current: !!current });
           }
           stand = { runs: 0, balls: 0, bat: {} };
         }
@@ -29794,26 +29893,47 @@
         closeStand(true);
         return out;
       }
-      /* The overlay's full scorecard panel in the bar's violet /
-         indigo graphic family (see the .ov-card CSS): a deep-indigo card headed
-         by the batting team and the match line, ONE section at a
-         time — BATTING, BOWLING or PARTNERSHIPS — rotating every
-         two info ticks, and the fixed bottom bar EXTRAS | score |
-         OVERS. Every figure comes from the live innings record. */
-      function overlayCardHTML(inn){
+      /* A name as the reference cards print it: the first
+         name(s) in the regular weight, the surname in bold. */
+      function ovNameHTML(team, name){
+        var words = String(dispName(team, name) || '').split(/\s+/).filter(Boolean);
+        if (!words.length) return '';
+        if (words.length === 1) return '<b>' + esc(words[0]) + '</b>';
+        return esc(words.slice(0, -1).join(' ')) + ' <b>' + esc(words[words.length - 1]) + '</b>';
+      }
+      /* "50 OVERS" for a whole number of overs, "48.5 OVERS"
+         otherwise — the reference cards' overs label. */
+      function ovOversLabel(balls){
+        return (balls % 6 === 0 ? String(balls / 6) : oversText(balls)) + ' OVERS';
+      }
+      /* The overlay's full scorecard panel, drawn as the
+         reference broadcast cards (see the .ov-card CSS):
+         vertical banner, section tabs + match title head, ONE
+         section at a time — BATTING, PARTNERSHIPS, BOWLING or
+         SUMMARY — rotating every two info ticks, not-out rows
+         on green, and the fall-of-wickets | big-score bottom
+         strip. Every figure comes from the live innings
+         record. */
+      function overlayCardHTML(inn, forceSec){
         var exTotal = innExtras(inn).total;
-        var logo = teamLogoFor(inn.battingTeam);
-        var headBadge = logo ? '<img src="' + esc(logo) + '" alt="Logo of ' + esc(inn.battingTeam || '') + '" />' : '<span class="ov-badge">' + esc(teamShort(inn.battingTeam)) + '</span>';
-        var subParts = [];
-        if (S.matchKind === 'tournament' && S.tournament && S.tournament.name) subParts.push(S.tournament.name);
-        if (S.venue) subParts.push(S.venue);
-        if (S.matchFormat) subParts.push(S.matchFormat);
-        if (!subParts.length) subParts.push((S.inningsNo === 2 ? '2nd' : '1st') + ' Innings');
-        var sections = ['batting', 'bowling', 'partnerships'];
-        var sec = sections[Math.floor((ovInfoIdx || 0) / 2) % 3];
+        var teamL = S.teamA || inn.battingTeam || 'Team 1';
+        var teamR = S.teamB || inn.bowlingTeam || 'Team 2';
+        var sections = ['batting', 'partnerships', 'bowling', 'summary'];
+        /* A Big Screen scorecard command (v364) pins its own
+           section — Batting Scorecard, Bowling Scorecard or
+           Summary — instead of following the rotation. */
+        var sec = (forceSec && sections.indexOf(forceSec) > -1) ? forceSec : sections[Math.floor((ovInfoIdx || 0) / 2) % 4];
+        var tabLabels = { batting: 'Batting', bowling: 'Bowling', partnerships: "P'ships", summary: 'Summary' };
         var tabs = sections.map(function(k){
-          return '<span class="ovc-tab' + (k === sec ? ' on' : '') + '">' + (k === 'batting' ? 'Batting' : (k === 'bowling' ? 'Bowling' : 'Partnerships')) + '</span>';
+          return '<span class="ovc-tab' + (k === sec ? ' on' : '') + '">' + tabLabels[k] + '</span>';
         }).join('');
+        var titleParts = [];
+        if (S.matchKind === 'tournament' && S.tournament && S.tournament.name) titleParts.push(S.tournament.name);
+        if (S.matchStage) titleParts.push(String(S.matchStage));
+        if (S.matchGroup) titleParts.push('Group ' + S.matchGroup);
+        var title = titleParts.length ? titleParts.join(': ') : (teamL + ' v ' + teamR);
+        var logo = teamLogoFor(inn.battingTeam);
+        var flagChip = logo ? '<img class="ovc-flag" src="' + esc(logo) + '" alt="Logo of ' + esc(inn.battingTeam || '') + '" />' : '<span class="ovc-flagchip">' + esc(teamShort(inn.battingTeam)) + '</span>';
         var body = '';
         if (sec === 'batting'){
           if (!inn.batters.length) body = '<p class="ovc-note">No one has batted yet.</p>';
@@ -29822,7 +29942,7 @@
             var parts = b.out ? overlayDismissalParts(dispHowOut(inn.bowlingTeam, b.howOut)) : ['', ''];
             var d1 = b.out ? parts[0] : '';
             var d2 = b.out ? parts[1] : (isBat ? 'not out' : (b.retiredHurt ? 'retired hurt' : ''));
-            return '<div class="ovc-row ovc-bat-row' + (isBat ? ' notout' : '') + '"><span class="nm ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, b.name) + leadSuffix(inn.battingTeam, b.name)) + '</span></span>'
+            return '<div class="ovc-row ovc-bat-row' + (isBat ? ' notout' : '') + '"><span class="nm ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, b.name) + esc(leadSuffix(inn.battingTeam, b.name)) + '</span></span>'
               + '<span class="d1">' + esc(d1) + '</span><span class="d2">' + esc(d2) + '</span>'
               + '<span class="r">' + b.runs + '</span><span class="b">' + b.balls + '</span></div>';
           }).join('');
@@ -29831,34 +29951,63 @@
         } else if (sec === 'bowling'){
           if (!inn.bowlers.length) body = '<p class="ovc-note">No one has bowled yet.</p>';
           else {
-            var dots = overlayDotsByBowler(inn);
-            body = '<div class="ovc-bowl-head"><span>Bowler</span><span>Overs</span><span>Dots</span><span>Runs</span><span>Wickets</span><span>Economy</span></div>'
+            body = '<div class="ovc-bowl-head"><span></span><span>Overs</span><span>Maidens</span><span>Runs</span><span>Wickets</span><span>Economy</span></div>'
               + inn.bowlers.map(function(b){
-                var econ = b.balls > 0 ? (b.runs / (b.balls / 6)).toFixed(1) : '0.0';
-                return '<div class="ovc-bowl-row"><span class="nm ov-fit-txt"><span>' + esc(dispName(inn.bowlingTeam, b.name)) + '</span></span><span class="v">' + oversText(b.balls) + '</span><span class="v">' + (dots[b.name] || 0) + '</span><span class="v">' + b.runs + '</span><span class="v">' + b.wickets + '</span><span class="v">' + econ + '</span></div>';
+                var econ = b.balls > 0 ? (b.runs / (b.balls / 6)).toFixed(2) : '0.00';
+                return '<div class="ovc-bowl-row"><span class="nm ov-fit-txt"><span>' + ovNameHTML(inn.bowlingTeam, b.name) + '</span></span><span class="v">' + oversText(b.balls) + '</span><span class="v">' + bowlerMaidens(inn, b.name) + '</span><span class="v">' + b.runs + '</span><span class="v">' + b.wickets + '</span><span class="v">' + econ + '</span></div>';
               }).join('');
           }
-          var fow = mrFallOfWickets(inn);
-          if (fow.length){
-            var ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
-            body += '<div class="ovc-sec-lab">Fall of Wickets</div><div class="ovc-fow-band" style="--fow-n:' + fow.length + '"><div class="ovc-fow-h">' + fow.map(function(f){ return '<span>' + ord[f.n - 1] + '</span>'; }).join('') + '</div><div class="ovc-fow-v">' + fow.map(function(f){ return '<span>' + f.score + '</span>'; }).join('') + '</div></div>';
-          }
-        } else {
+        } else if (sec === 'partnerships'){
           var ps = overlayPartnerships(inn);
           if (!ps.length) body = '<p class="ovc-note">No partnership yet.</p>';
           else body = ps.map(function(pp){
             var tot = pp.r1 + pp.r2;
             var w1 = tot > 0 ? Math.round(pp.r1 / tot * 100) : 0;
             var bar = tot > 0 ? '<span class="ovc-ps-bar"><i style="width:' + w1 + '%"></i><i class="alt" style="width:' + (100 - w1) + '%"></i></span>' : '<span class="ovc-ps-bar"></span>';
-            return '<div class="ovc-row ovc-ps-row' + (pp.current ? ' current' : '') + '"><span class="nm ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, pp.p1) + leadSuffix(inn.battingTeam, pp.p1)) + '</span></span>' + bar + '<span class="nm2 ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, pp.p2) + leadSuffix(inn.battingTeam, pp.p2)) + '</span></span><span class="r">' + pp.runs + '</span><span class="b">' + pp.balls + '</span></div>';
+            return '<div class="ovc-row ovc-ps-row' + (pp.current ? ' current' : '') + '"><span class="nm ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, pp.p1) + esc(leadSuffix(inn.battingTeam, pp.p1)) + '</span></span>' + bar + '<span class="nm2 ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, pp.p2) + esc(leadSuffix(inn.battingTeam, pp.p2)) + '</span></span><span class="r">' + pp.runs + '</span><span class="b">' + pp.balls + '</span></div>';
           }).join('');
           var ytbP = yetToBatNames(inn);
           if (ytbP.length) body += '<div class="ovc-sec-lab">Still to Bat</div><div class="ovc-ytb">' + ytbP.map(function(n){ return '<span class="nm">' + esc(dispName(inn.battingTeam, n) + leadSuffix(inn.battingTeam, n)) + '</span>'; }).join('') + '</div>';
+        } else {
+          /* SUMMARY — the reference's summary graphic: one
+             green-banded block per innings (top batters |
+             top bowlers), then the light-blue strip with the
+             result, or the chase equation while it runs. */
+          function sumBlock(innX){
+            if (!innX) return '';
+            var bats = (innX.batters || []).slice().sort(function(a, b){ return b.runs - a.runs; }).slice(0, 4);
+            var bowls = (innX.bowlers || []).slice().sort(function(a, b){ return (b.wickets - a.wickets) || (a.runs - b.runs); }).slice(0, 4);
+            var rows = Math.max(bats.length, bowls.length);
+            if (!rows) return '';
+            var left = '', right = '';
+            for (var ri = 0; ri < rows; ri++){
+              var bb = bats[ri], bw = bowls[ri];
+              left += '<div class="ovc-sum-row">' + (bb ? '<span class="nm ov-fit-txt"><span>' + ovNameHTML(innX.battingTeam, bb.name) + (bb.out ? '' : '*') + '</span></span><span class="r">' + bb.runs + '</span><span class="b">' + bb.balls + '</span>' : '') + '</div>';
+              right += '<div class="ovc-sum-row">' + (bw ? '<span class="nm ov-fit-txt"><span>' + ovNameHTML(innX.bowlingTeam, bw.name) + '</span></span><span class="r">' + bw.wickets + '-' + bw.runs + '</span><span class="b">' + (bw.balls % 6 === 0 ? String(bw.balls / 6) : oversText(bw.balls)) + '</span>' : '') + '</div>';
+            }
+            return '<div class="ovc-sum-band"><span class="tm ov-fit-txt"><span>' + esc(innX.battingTeam || '—') + '</span></span><span class="ov">' + ovOversLabel(innX.legalBalls) + '</span><span class="sc">' + innX.runs + '-' + innX.wickets + '</span></div>'
+              + '<div class="ovc-sum-cols"><div>' + left + '</div><div>' + right + '</div></div>';
+          }
+          body = sumBlock(S.prevInnings) + sumBlock(inn);
+          if (!body) body = '<p class="ovc-note">No innings yet.</p>';
+          var t2 = target(), stripTxt = '';
+          if (S.status === 'finished' && S.resultText) stripTxt = stateResultLine() || fixResultText(S.resultText);
+          else if (t2 && S.status !== 'inningsBreak') stripTxt = (inn.battingTeam || '') + ' need ' + Math.max(0, t2 - inn.runs) + ' runs off ' + Math.max(0, effMaxBalls() - inn.legalBalls) + ' balls';
+          else if (S.tossWinner) stripTxt = S.tossWinner + ' won the toss' + (S.tossDecision ? ' and chose to ' + S.tossDecision + ' first' : '');
+          else stripTxt = teamL + ' v ' + teamR;
+          body += '<div class="ovc-sum-strip ov-fit-txt"><span>' + esc(stripTxt) + '</span></div>';
         }
-        var prevLine = S.prevInnings ? '<div class="ovc-note">' + esc(S.prevInnings.battingTeam) + ' — ' + S.prevInnings.runs + '/' + S.prevInnings.wickets + ' (' + oversText(S.prevInnings.legalBalls) + ' overs)</div>' : '';
-        return '<div class="ov-card"><div class="ovc-head">' + headBadge + '<div class="tt"><div class="t ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></div><span class="sub">' + esc(subParts.join(' — ')) + '</span></div><div class="ovc-tabs">' + tabs + '</div></div>'
-          + '<div class="ovc-body">' + body + prevLine + '</div>'
-          + '<div class="ovc-bottom"><span class="cell"><span class="lab">Extras</span><span class="val">' + exTotal + '</span></span><span class="cell mid">' + inn.runs + '-' + inn.wickets + '</span><span class="cell right"><span class="lab">Overs</span><span class="val">' + oversText(inn.legalBalls) + '</span></span></div></div>';
+        var bottom = '';
+        if (sec !== 'summary'){
+          var fow = mrFallOfWickets(inn);
+          var leftCell = fow.length
+            ? '<div class="ovc-fowblock"><span class="ovc-fow-tab">Fall of Wickets</span><div class="ovc-fow-nums" style="--fow-n:' + fow.length + '">' + fow.map(function(f){ return '<span>' + f.n + '</span>'; }).join('') + '</div><div class="ovc-fow-scores" style="--fow-n:' + fow.length + '">' + fow.map(function(f){ return '<span>' + f.score + '</span>'; }).join('') + '</div></div>'
+            : '<div class="ovc-fowblock"><span class="ovc-extras">Extras ' + exTotal + '</span></div>';
+          bottom = '<div class="ovc-bottom">' + leftCell + '<div class="ovc-bigscore"><div class="bs ov-fit-txt"><span>' + esc(teamShort(inn.battingTeam)) + ' ' + inn.runs + '-' + inn.wickets + '</span></div><div class="bo">' + ovOversLabel(inn.legalBalls) + ' | ' + exTotal + ' Extras</div></div></div>';
+        }
+        return '<div class="ov-card"><div class="ovsq-side"><span>' + esc(teamShort(teamL)) + ' v ' + esc(teamShort(teamR)) + '</span></div>'
+          + '<div class="ovc-main"><div class="ovc-head"><div class="ovc-tabs">' + tabs + '</div><div class="ovc-title ov-fit-txt"><span>' + esc(title) + '</span></div>' + flagChip + '</div>'
+          + '<div class="ovc-body">' + body + '</div>' + bottom + '</div></div>';
       }
       /* The pair at the crease in BATTING ORDER — the order they
          came in — never in strike order. Every surface that lists
@@ -29927,13 +30076,15 @@
           ? '<div class="ov-rate"><span class="lab">Target</span><span class="val">' + t + '</span></div>'
           : '<div class="ov-rate"><span class="lab">Current</span><span class="val">' + crr().toFixed(2) + '</span></div>';
         var batIcon = '<svg class="baticon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 2.6a2.35 2.35 0 0 0-3.3 0L8.2 12l3.3 3.3 9.4-9.4a2.35 2.35 0 0 0 0-3.3ZM7.1 13.1 3.2 17a2.1 2.1 0 1 0 3 3l3.9-3.9-3-3Z"/></svg>';
-        /* Top row of the indigo block: the pair at the crease in
-           BATTING ORDER (creasePairOrdered), then the bowler —
-           three name-and-figures groups split by thin vertical
-           rules, each group's figures at its right edge. The
-           yellow bat icon leads the group of whoever is on strike:
-           taking strike never moves a batter to another group,
-           only the icon moves. */
+        /* Top row: the pair at the crease in BATTING ORDER
+           (creasePairOrdered) in the batting section, the bowler
+           alone in the bowling section — the two sections split
+           by a full-height vertical rule (see the return below),
+           the pair's own groups split by a thin vertical rule,
+           each group's figures at its right edge. The yellow bat
+           icon leads the group of whoever is on strike: taking
+           strike never moves a batter to another group, only the
+           icon moves. */
         function batGroup(name, fig, onStrike){
           return '<div class="ov-grp">' + (onStrike ? batIcon : '')
             + '<span class="nm ov-fit-txt"><span>' + esc(name ? dispName(inn.battingTeam, name) + leadSuffix(inn.battingTeam, name) : '—') + '</span></span>'
@@ -29943,13 +30094,15 @@
         var pairFig = {}; pairFig[inn.striker] = bat1; pairFig[inn.nonStriker] = bat2;
         var pairHTML = pairOrdered.map(function(nm){ return batGroup(nm, pairFig[nm] || { runs:0, balls:0 }, nm === inn.striker); }).join('<span class="ov-div"></span>');
         if (!pairHTML) pairHTML = batGroup(null, { runs:0, balls:0 }, false) + '<span class="ov-div"></span>' + batGroup(null, { runs:0, balls:0 }, false);
-        var row1 = pairHTML + '<span class="ov-div"></span>'
-          + '<div class="ov-grp"><span class="nm ov-fit-txt"><span>' + esc(bowlName ? dispName(inn.bowlingTeam, bowlName) : '—') + '</span></span>'
+        var bowlHTML = '<div class="ov-grp"><span class="nm ov-fit-txt"><span>' + esc(bowlName ? dispName(inn.bowlingTeam, bowlName) : '—') + '</span></span>'
           + '<span class="fig"><span class="r">' + bowlerRec.wickets + '-' + bowlerRec.runs + '</span><span class="b">' + oversText(bowlerRec.balls) + '</span></span></div>';
-        /* This over's deliveries for the chips: the last over
-           group (the over in progress, or the one just completed
-           at an over break), every delivery as it fell — no empty
-           slots for balls still to come. */
+        /* This over's deliveries for the bowling section's own
+           bottom row: the last over group (the over in progress,
+           or the one just completed at an over break), every
+           delivery as it fell — no empty slots for balls still to
+           come. They always sit under the bowler, starting at the
+           bowling section's left edge, whatever the bottom line
+           is showing under the batters. */
         var groups = groupOvers(inn), overBalls = [];
         for (var gi = groups.length - 1; gi >= 0; gi--){
           var del = groups[gi].balls.filter(function(b){ return !b.evt; });
@@ -29958,24 +30111,29 @@
         var chipCls = overBalls.length > 11 ? ' xs' : (overBalls.length > 8 ? ' sm' : '');
         var chipsHTML = '';
         if (overBalls.length){
-          chipsHTML = '<div class="ov-chips' + chipCls + '">' + overBalls.map(function(b){
+          chipsHTML = '<div class="ov-balls' + chipCls + '">' + overBalls.map(function(b){
             var lab = overlayBallLabel(b.text);
-            if (lab === '•') return '<span class="ov-chip"><i class="ring"></i></span>';
+            if (lab === '•') return '<span class="ov-ball"><i class="ring"></i></span>';
             lab = lab.replace(/^Wd$/, 'WD').replace(/^Nb$/, 'NB');
-            var cls = isWicketBall(b) ? ' wkt' : ((b.text === '4' || b.text === '6') ? ' bnd' : '');
-            return '<span class="ov-chip' + cls + '">' + esc(lab) + '</span>';
+            /* Boundaries and wickets print in the broadcast
+               yellow, as in the references; the rest stay white. */
+            var hot = (lab === '4' || lab === '6' || lab === 'W') ? ' hot' : '';
+            return '<span class="ov-ball' + hot + '">' + esc(lab) + '</span>';
           }).join('') + '</div>';
         }
-        /* Bottom row of the indigo block, changing with the match
-           exactly as the two references show: in the 1st innings
-           the batting team's full name beside the run-shape
-           counts; in a chase the equation — "TEAM NEED n RUNS OFF
-           m BALLS" — centred in their place; the innings-break
-           line at the break, the Super Over line in a Super Over,
-           and the result once the match is done. While the match
-           is live, the scorer's bottom-line commands (S.ovLines —
-           see overlayLineFor) take this row instead when at least
-           one selected command fits the match right now. */
+        /* Bottom row of the BATTING section only, changing with
+           the match exactly as the two references show: in the
+           1st innings the batting team's full name beside the
+           run-shape counts; in a chase the equation — "TEAM NEED
+           n RUNS OFF m BALLS" — centred in their place; the
+           innings-break line at the break, the Super Over line in
+           a Super Over, and the result once the match is done.
+           While the match is live, the scorer's bottom-line
+           commands (S.ovLines — see overlayLineFor) take this row
+           instead when at least one selected command fits the
+           match right now. The line never extends under the
+           bowler: the bowling section below him holds only this
+           over's balls. */
         var counts = overlayRunCounts(inn);
         var statsHTML = '<span class="ov-div"></span><span class="ov-stat"><i>0s</i><b>' + counts.d + '</b></span>'
           + '<span class="ov-div"></span><span class="ov-stat"><i>1s</i><b>' + counts.o + '</b></span>'
@@ -29989,33 +30147,57 @@
         } else if (S.superOver && S.superOver.active){
           leadHTML = '<span class="ov-eq need ov-fit-txt"><span>Super Over' + (t ? ' — Target ' + t : '') + '</span></span>'; showStats = false;
         } else if ((cmdItem = overlayLineItem(inn, t, overBalls, statsHTML))){
-          /* A selected bottom-line command owns the row this
-             tick; the ball chips stay at its right edge except
-             for This Over, whose text IS the over's balls. */
+          /* A selected bottom-line command owns the batting
+             section's bottom row this tick; the over's balls are
+             untouched in the bowling section beside it. */
           leadHTML = ''; showStats = false;
         } else if (t){
           leadHTML = '<span class="ov-eq need ov-fit-txt"><span>' + esc(inn.battingTeam || '') + ' need ' + plural(t - inn.runs, 'run', 'runs') + ' off ' + plural(Math.max(0, effMaxBalls() - inn.legalBalls), 'ball', 'balls') + '</span></span>'; showStats = false;
         } else {
           leadHTML = '<span class="ov-teamname ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></span>';
         }
-        var row2 = cmdItem ? (cmdItem.html + (cmdItem.hideChips ? '' : chipsHTML)) : (leadHTML + (showStats ? statsHTML : '') + chipsHTML);
+        var batRow2 = cmdItem ? cmdItem.html : (leadHTML + (showStats ? statsHTML : ''));
         /* Full scorecard panel under the bar (see the .ov-card
            CSS): the admin's manual switch wins; otherwise it
            appears on its own at the end of an over — while the
            next bowler is still to bowl — at the innings break
            and once the match is finished, and goes away when
            the next over's first legal ball is bowled. */
-        var cardHTML = '';
-        if (S.ovGraphic && OV_GFX_KEYS.indexOf(S.ovGraphic) > -1) cardHTML = overlayGraphicHTML(inn);
+        var cardHTML = '', fowHTML = '', hideBar = false;
+        var gfxKey = (S.ovGraphic && OV_GFX_KEYS.indexOf(S.ovGraphic) > -1) ? S.ovGraphic : '';
+        if (gfxKey === 'fow'){
+          /* Fall of Wickets (v364, the 1st reference): the
+             purple strip floats directly ABOVE the bar and
+             the bar STAYS on screen — the one big-screen
+             command that keeps the bottom scorecard. */
+          fowHTML = overlayFowStripHTML(inn);
+        } else if (gfxKey === 'cardbat' || gfxKey === 'cardbowl' || gfxKey === 'cardsum'){
+          /* Batting Scorecard / Bowling Scorecard / Summary
+             (v364, the 2nd, 4th and 5th references): the
+             scorecard panel pinned to that section, shown
+             WITHOUT the bottom score bar — the bar hides
+             while any of them is on screen. */
+          cardHTML = overlayCardHTML(inn, gfxKey === 'cardbat' ? 'batting' : (gfxKey === 'cardbowl' ? 'bowling' : 'summary'));
+          hideBar = true;
+        } else if (gfxKey === 'partnership'){
+          /* Current Partnership (v364, the 3rd reference):
+             its full panel likewise replaces the bar. */
+          cardHTML = overlayGraphicHTML(inn);
+          hideBar = true;
+        }
+        else if (gfxKey) cardHTML = overlayGraphicHTML(inn);
         else if (S.ovSquadShow === true) cardHTML = overlaySquadHTML();
         else if (overlayCardVisible(inn)) cardHTML = overlayCardHTML(inn);
-        return '<div class="ov-fit"><div class="lowerthird"><div class="ov-bar">'
+        var barHTML = hideBar ? '' : ('<div class="ov-bar">'
           + overlayFlagHTML(inn.battingTeam, 'bat')
           + scoreHTML
           + rateHTML
-          + '<div class="ov-main"><div class="ov-r1">' + row1 + '</div><div class="ov-r2">' + row2 + '</div></div>'
+          + '<div class="ov-main"><div class="ov-sec bat"><div class="ov-r1">' + pairHTML + '</div><div class="ov-r2">' + batRow2 + '</div></div>'
+          + '<span class="ov-secdiv"></span>'
+          + '<div class="ov-sec bowl"><div class="ov-r1">' + bowlHTML + '</div><div class="ov-r2">' + chipsHTML + '</div></div></div>'
           + overlayFlagHTML(inn.bowlingTeam, 'bowl')
-          + '</div>' + cardHTML + '</div></div>';
+          + '</div>');
+        return '<div class="ov-fit"><div class="lowerthird">' + fowHTML + barHTML + cardHTML + '</div></div>';
       }
       /* Whether the overlay's full scorecard panel is on screen:
          the admin's manual switch (S.ovCardShow) always wins;
@@ -30057,10 +30239,40 @@
         renderOverlayControls();
         toast(S.ovSquadShow ? '👥 Team Squad is now showing on the overlay' : '👥 Team Squad hidden on the overlay');
       }
+      /* The Fall of Wickets strip (v364, the 1st reference):
+         the batting team's logo block at the left of a vivid
+         purple panel; the head row — team name in white, the
+         total in yellow, the overs, FALL OF WICKETS at the
+         right — over the grid of wickets: each ordinal (1st,
+         2nd …) over the team total at which that wicket fell,
+         rebuilt from the ball record by mrFallOfWickets. It
+         floats directly above the bottom score bar, which
+         stays on screen under it (see overlayHTML). */
+      function overlayFowStripHTML(inn){
+        var fow = [];
+        try { fow = mrFallOfWickets(inn); } catch(e){}
+        var ords = ['1st','2nd','3rd','4th','5th','6th','7th','8th','9th','10th'];
+        var logo = teamLogoFor(inn.battingTeam);
+        var flag = logo ? '<img src="' + esc(logo) + '" alt="Logo of ' + esc(inn.battingTeam || '') + '" />' : '<span class="ov-badge">' + esc(teamShort(inn.battingTeam)) + '</span>';
+        var cells = fow.length
+          ? '<div class="grid" style="--fow-n:' + fow.length + '">' + fow.map(function(f){ return '<span class="cell"><span class="o">' + (ords[f.n - 1] || (f.n + 'th')) + '</span><span class="s">' + f.score + '</span></span>'; }).join('') + '</div>'
+          : '<div class="note">No wicket has fallen yet.</div>';
+        return '<div class="ov-fowstrip"><div class="flag">' + flag + '</div><div class="main">'
+          + '<div class="head"><span class="tm ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></span><span class="sc">' + inn.runs + '</span><span class="ov">' + oversText(inn.legalBalls) + '</span><span class="cap">Fall of Wickets</span></div>'
+          + cells + '</div></div>';
+      }
       /* ---------- overlay full graphics (v356) ----------
-         The ten Graphics commands: Toss, Tournament / Fixture,
-         Run Breakdown, Partnership, Projected Score, Boundaries,
-         Field Name, Last Wicket, Next to Bat and Need Runs. (The
+         The Graphics commands: Toss, Tournament / Fixture,
+         Run Breakdown, Current Partnership, Projected Score,
+         Boundaries, Field Name, Last Wicket, Next to Bat and
+         Need Runs — plus, from v364, the five reference-exact
+         commands Fall of Wickets, Summary, Batting Scorecard
+         and Bowling Scorecard (the partnership command is the
+         Current Partnership one). Fall of Wickets is a strip
+         above the bar and the bar stays; Summary, Current
+         Partnership, Batting Scorecard and Bowling Scorecard
+         take the whole screen and the bottom score bar hides
+         while they show (see overlayHTML). (The
          over-end scorecard is not one of them: it is the Big
          Screen section's own Over-End Scorecard auto switch,
          beside the manual Show Scorecard switch — v358 removed
@@ -30074,10 +30286,14 @@
          wicket down, no target) shows its panel with a plain
          not-yet line rather than invented numbers. */
       var OV_GFX_CMDS = [
+        { k: 'fow', label: 'Fall of Wickets' },
+        { k: 'cardsum', label: 'Summary' },
+        { k: 'cardbat', label: 'Batting Scorecard' },
+        { k: 'cardbowl', label: 'Bowling Scorecard' },
         { k: 'toss', label: 'Toss' },
         { k: 'fixture', label: 'Tournament / Fixture' },
         { k: 'breakdown', label: 'Run Breakdown' },
-        { k: 'partnership', label: 'Partnership' },
+        { k: 'partnership', label: 'Current Partnership' },
         { k: 'projected', label: 'Projected Score' },
         { k: 'boundaries', label: 'Boundaries' },
         { k: 'venue', label: 'Field Name' },
@@ -30115,17 +30331,16 @@
           var dec = S.tossDecision === 'bowl' ? 'chose to bowl first' : (S.tossDecision === 'bat' ? 'chose to bat first' : '');
           var inner = '<div class="ovgfx-line ov-fit-txt"><span>' + esc(S.tossWinner) + ' won the toss</span></div>'
             + (dec ? '<div class="ovgfx-sub">' + esc(dec) + '</div>' : '')
-            + stats([['Team', teamL], ['Fixture', 'v'], ['Team', teamR]]);
+            + stats([['Match', teamShort(teamL) + ' v ' + teamShort(teamR)], ['Decision', S.tossDecision === 'bowl' ? 'Bowl First' : 'Bat First'], ['Format', S.matchFormat || '—']]);
           return shell('Toss', inner);
         }
         if (k === 'fixture'){
           var tnName = (S.matchKind === 'tournament' && S.tournament && S.tournament.name) ? S.tournament.name : 'Friendly Match';
           var stageLine = [S.matchStage ? String(S.matchStage) : '', S.matchGroup ? 'Group ' + S.matchGroup : ''].filter(Boolean).join(' — ');
-          var innerF = '<div class="ovgfx-line ov-fit-txt"><span>' + esc(tnName) + '</span></div>'
-            + '<div class="ovgfx-big ov-fit-txt"><span><small>' + esc(teamL) + '</small> v <small>' + esc(teamR) + '</small></span></div>'
+          var innerF = '<div class="ovgfx-big ov-fit-txt"><span><small>' + esc(teamL) + '</small> v <small>' + esc(teamR) + '</small></span></div>'
             + (stageLine ? '<div class="ovgfx-sub">' + esc(stageLine) + '</div>' : '')
             + stats([['Format', S.matchFormat || '—'], ['Overs', S.oversLimit ? String(S.oversLimit) : '—'], ['Venue', S.venue || '—']]);
-          return shell('Match', innerF);
+          return shell(tnName, innerF);
         }
         if (k === 'breakdown'){
           var counts = overlayRunCounts(inn);
@@ -30144,11 +30359,17 @@
           var stands = overlayPartnerships(inn), cur = null;
           for (var pi = stands.length - 1; pi >= 0; pi--) if (stands[pi].current){ cur = stands[pi]; break; }
           if (!cur) return shell('Partnership', note('No partnership yet.'));
-          var innerP = '<div class="ovgfx-big">' + cur.runs + (cur.balls ? '<small> · ' + cur.balls + ' balls</small>' : '') + '</div>'
-            + '<div class="ovgfx-pair">'
-            + '<div class="ovgfx-p"><div class="nm ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, cur.p1)) + '</span></div><div class="fig">' + cur.r1 + '</div></div>'
+          /* The reference's partnership layout: the stand's
+             runs huge in the middle (with the not-out star),
+             the balls under it, and a dark foot strip — one
+             batter's name over his runs and balls at each end,
+             CONTRIBUTION in yellow between them. */
+          var innerP = '<div class="ovgfx-big">' + cur.runs + '*</div>'
+            + '<div class="ovgfx-balls"><b>' + cur.balls + '</b> Balls</div>'
+            + '<div class="ovgfx-strip">'
+            + '<div class="ovgfx-p"><div class="nm ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, cur.p1) + '</span></div><div class="fig">' + cur.r1 + ' <small>' + (cur.b1 || 0) + '</small></div></div>'
             + '<div class="ovgfx-mid">Contribution</div>'
-            + '<div class="ovgfx-p"><div class="nm ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, cur.p2)) + '</span></div><div class="fig">' + cur.r2 + '</div></div>'
+            + '<div class="ovgfx-p r"><div class="nm ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, cur.p2) + '</span></div><div class="fig">' + cur.r2 + ' <small>' + (cur.b2 || 0) + '</small></div></div>'
             + '</div>';
           return shell('Partnership', innerP);
         }
@@ -30209,10 +30430,23 @@
           if (!t) return shell('Target', note('First innings — there is no target yet.'));
           var need = t - inn.runs, left = effMaxBalls() - inn.legalBalls;
           if (need <= 0) return shell('Target', '<div class="ovgfx-line ov-fit-txt"><span>' + esc(inn.battingTeam || 'Team') + ' have reached the target</span></div>');
+          /* The reference's target panel: the batting team's
+             logo on a pale block at the left, its name on a
+             violet header bar, TARGET | OVERS | REQUIRED RR
+             on the navy strip under it, and the live equation
+             on the light-blue foot strip. OVERS is the match's
+             full overs, as in the reference; REQUIRED RR is
+             the live required rate. */
           var rrr = (isFinite(left) && left > 0) ? (need / (left / 6)).toFixed(2) : '—';
-          var innerC = '<div class="ovgfx-line ov-fit-txt"><span>' + esc(inn.battingTeam || 'Team') + ' need ' + need + ' runs off ' + Math.max(0, left) + ' balls</span></div>'
-            + stats([['Target', String(t)], ['Overs Left', isFinite(left) ? oversText(Math.max(0, left)) : '—'], ['Required RR', rrr], ['Current RR', crr().toFixed(2)]]);
-          return shell(inn.battingTeam || 'Target', innerC);
+          var totB = effMaxBalls();
+          var totOv = isFinite(totB) ? (totB % 6 === 0 ? String(totB / 6) : oversText(totB)) : '—';
+          var logoC = teamLogoFor(inn.battingTeam);
+          var flagC = logoC ? '<img src="' + esc(logoC) + '" alt="Logo of ' + esc(inn.battingTeam || '') + '" />' : '<span class="ov-badge">' + esc(teamShort(inn.battingTeam)) + '</span>';
+          return '<div class="ov-tgt"><div class="ovtgt-flag">' + flagC + '</div><div class="ovtgt-main">'
+            + '<div class="ovtgt-head ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></div>'
+            + '<div class="ovtgt-stats"><div class="ovtgt-stat"><span class="lab">Target</span><span class="val">' + t + '</span></div><div class="ovtgt-stat"><span class="lab">Overs</span><span class="val">' + totOv + '</span></div><div class="ovtgt-stat"><span class="lab">Required RR</span><span class="val">' + rrr + '</span></div></div>'
+            + '<div class="ovtgt-strip ov-fit-txt"><span>' + esc((inn.battingTeam || 'Team') + ' need ' + need + ' runs off ' + Math.max(0, left) + ' balls') + '</span></div>'
+            + '</div></div>';
         }
         return '';
       }
@@ -30282,11 +30516,23 @@
         renderOverlayControls();
         toast(S.ovPhase ? '🏷️ Overlay badge: ' + S.ovPhase : '🏷️ Overlay badge off');
       }
-      /* ---------- overlay bottom-line commands (v355) ----------
-         The ten scorer-switchable lines for the bar's bottom row,
-         in the panel's fixed order: Partnership, This Over,
-         Projected Score, Team Breakdown, Chase / RRR, Last Wicket,
-         Extras, Last 5 Overs, Milestone and Toss / Result. The
+      /* ---------- overlay bottom-line commands (v355, v365) ----------
+         The scorer-switchable lines for the batting section's
+         bottom row, in the panel's fixed order. The first six
+         follow the user's broadcast samples exactly (v365):
+         Run Rate ("RUN-RATE | CURRENT RR 8.00 | REQUIRED RR
+         4.48", 2nd innings), Boundaries ("BOUNDARIES | FOURS 7
+         | SIXES 1"), Projected Score ("PROJECTED | CURRENT
+         (3.29) 164 | @ 5 RPO 227 | @ 7 RPO 299", 1st innings),
+         Partnership ("PARTNERSHIP | MAHIDUL - SHAHADAT 22* 52"
+         — the pair's names, the stand's runs with the not-out
+         star, then its balls), Need Runs ("SRI LANKA A NEED 52
+         RUNS OFF 135 BALLS", centred) and Run Breakdown (the
+         team name beside the 0s / 1s / 2s-3s / 4s-6s counts).
+         Then Last Wicket, Extras, Last 5 Overs, Milestone and
+         Toss / Result. There is no This Over command: the over's
+         balls always sit in the bowling section under the bowler,
+         so they need no switch. The
          selection lives in the synced match state (S.ovLines, an
          array of command keys), so the scorer's picks reach the
          OBS overlay like any other score update. While the match
@@ -30300,11 +30546,12 @@
          line, the innings-break line and the Super Over line keep
          their priority over the commands, exactly as before. */
       var OV_LINE_CMDS = [
-        { k: 'partnership', label: 'Partnership' },
-        { k: 'thisover', label: 'This Over' },
+        { k: 'runrate', label: 'Run Rate' },
+        { k: 'boundaries', label: 'Boundaries' },
         { k: 'projected', label: 'Projected Score' },
-        { k: 'breakdown', label: 'Team Breakdown' },
-        { k: 'chase', label: 'Chase / RRR' },
+        { k: 'partnership', label: 'Partnership' },
+        { k: 'chase', label: 'Need Runs' },
+        { k: 'breakdown', label: 'Run Breakdown' },
         { k: 'lastwicket', label: 'Last Wicket' },
         { k: 'extras', label: 'Extras' },
         { k: 'last5', label: 'Last 5 Overs' },
@@ -30314,43 +30561,94 @@
       function overlayLineSpan(txt, cls){
         return '<span class="ov-eq' + (cls ? ' ' + cls : '') + ' ov-fit-txt"><span>' + esc(txt) + '</span></span>';
       }
+      /* A segmented bottom line in the samples' shape: the
+         command's label in the team-name style, then one
+         label-and-figure group per stat, every segment split
+         by the thin vertical rule — the last rule included,
+         exactly as the broadcast bugs print it. stats is an
+         array of [label, value] pairs. */
+      function overlaySegLine(label, stats){
+        var h = '<span class="ov-teamname ov-fit-txt"><span>' + esc(label) + '</span></span>';
+        stats.forEach(function(s){
+          h += '<span class="ov-div"></span><span class="ov-stat"><i>' + esc(s[0]) + '</i><b>' + esc(s[1]) + '</b></span>';
+        });
+        return h + '<span class="ov-div"></span>';
+      }
       /* One command's bottom-row content for the match as it
          stands, or null when the command does not apply right
          now. Every figure is rebuilt from the live innings
          record, in the broadcast wording of the user's list. */
       function overlayLineFor(k, inn, t, overBalls, statsHTML){
-        if (k === 'partnership'){
-          var stands = overlayPartnerships(inn), cur = null;
-          for (var pi = stands.length - 1; pi >= 0; pi--) if (stands[pi].current){ cur = stands[pi]; break; }
-          if (!cur || (cur.runs === 0 && cur.balls === 0)) return null;
-          return { html: overlayLineSpan('PARTNERSHIP ' + cur.runs + ' (' + cur.balls + ')'), hideChips: false };
+        if (k === 'runrate'){
+          /* 2nd innings only, the 1st sample: the chase's two
+             rates side by side — the current run rate and the
+             required run rate. */
+          if (!t || S.status !== 'live') return null;
+          var rrNeed = t - inn.runs, rrLeft = effMaxBalls() - inn.legalBalls;
+          if (rrNeed <= 0 || !isFinite(rrLeft) || rrLeft <= 0 || inn.legalBalls <= 0) return null;
+          return { html: overlaySegLine('RUN-RATE', [
+            ['CURRENT RR', crr().toFixed(2)],
+            ['REQUIRED RR', (rrNeed / (rrLeft / 6)).toFixed(2)]
+          ]) };
         }
-        if (k === 'thisover'){
-          if (!overBalls.length) return null;
-          var labs = overBalls.map(function(b){
-            var lab = overlayBallLabel(b.text);
-            if (lab === '•') lab = '0';
-            return lab.toUpperCase();
-          });
-          return { html: overlayLineSpan('THIS OVER: ' + labs.join(' ')), hideChips: true };
+        if (k === 'boundaries'){
+          /* The 2nd sample: the innings' boundary count —
+             fours and sixes off the bat, from the same
+             run-shape counts as the breakdown line. */
+          if (inn.legalBalls <= 0) return null;
+          var bc = overlayRunCounts(inn);
+          return { html: overlaySegLine('BOUNDARIES', [
+            ['FOURS', String(bc.f)],
+            ['SIXES', String(bc.s)]
+          ]) };
         }
         if (k === 'projected'){
+          /* 1st innings only, the 3rd sample: where the total
+             lands at the current rate, at 5 an over and at 7
+             an over — each the runs in hand plus that rate
+             over the overs remaining. */
           if (t || S.status !== 'live') return null;
           var maxB = effMaxBalls();
           if (!isFinite(maxB) || inn.legalBalls <= 0) return null;
-          var remB = maxB - inn.legalBalls;
-          if (remB <= 0) return null;
-          return { html: overlayLineSpan('PROJ. SCORE ' + Math.round(inn.runs + crr() * (remB / 6))), hideChips: false };
+          var remO = (maxB - inn.legalBalls) / 6;
+          if (remO <= 0) return null;
+          var cr = crr();
+          return { html: overlaySegLine('PROJECTED', [
+            ['CURRENT (' + cr.toFixed(2) + ')', String(Math.round(inn.runs + cr * remO))],
+            ['@ 5 RPO', String(Math.round(inn.runs + 5 * remO))],
+            ['@ 7 RPO', String(Math.round(inn.runs + 7 * remO))]
+          ]) };
+        }
+        if (k === 'partnership'){
+          /* The 4th sample: the pair's names as the bar's top
+             row prints them, the stand's runs with the
+             not-out star (the current stand is unbroken by
+             definition), then the balls it has taken. */
+          var stands = overlayPartnerships(inn), cur = null;
+          for (var pi = stands.length - 1; pi >= 0; pi--) if (stands[pi].current){ cur = stands[pi]; break; }
+          if (!cur || (cur.runs === 0 && cur.balls === 0)) return null;
+          var pairNames = dispName(inn.battingTeam, cur.p1) + ' - ' + dispName(inn.battingTeam, cur.p2);
+          return { html: '<span class="ov-teamname ov-fit-txt"><span>PARTNERSHIP</span></span>'
+            + '<span class="ov-div"></span><span class="ov-stat"><span class="pn">' + esc(pairNames) + '</span><b>' + cur.runs + '*</b><span class="bl">' + cur.balls + '</span></span>' };
         }
         if (k === 'breakdown'){
+          /* The 6th sample: the batting team's full name
+             beside the run-shape counts — the bar's own
+             default 1st-innings line, kept selectable. */
           if (inn.legalBalls <= 0) return null;
-          return { html: '<span class="ov-teamname ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></span>' + statsHTML, hideChips: false };
+          return { html: '<span class="ov-teamname ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></span>' + statsHTML };
         }
         if (k === 'chase'){
+          /* Need Runs, the 5th sample: the full equation —
+             the batting team's name, the runs needed and the
+             balls left — centred in white, exactly the bar's
+             default chase line, kept selectable. (The rates
+             that used to ride along here are the Run Rate
+             command's line now.) */
           if (!t || S.status !== 'live') return null;
           var need = t - inn.runs, left = effMaxBalls() - inn.legalBalls;
           if (need <= 0 || !isFinite(left) || left <= 0) return null;
-          return { html: overlayLineSpan('NEED ' + plural(need, 'RUN', 'RUNS') + ' OFF ' + plural(left, 'BALL', 'BALLS') + ' — RRR ' + (need / (left / 6)).toFixed(2), 'need'), hideChips: false };
+          return { html: overlayLineSpan((inn.battingTeam || '') + ' NEED ' + plural(need, 'RUN', 'RUNS') + ' OFF ' + plural(left, 'BALL', 'BALLS'), 'need') };
         }
         if (k === 'lastwicket'){
           if (!inn.wickets) return null;
@@ -30361,7 +30659,7 @@
           }
           if (!lwName) return null;
           var lfig = getBatterPeek(inn, lwName);
-          return { html: overlayLineSpan(('LAST WICKET: ' + dispName(inn.battingTeam, lwName) + ' ' + lfig.runs + ' (' + lfig.balls + ')').toUpperCase()), hideChips: false };
+          return { html: overlayLineSpan(('LAST WICKET: ' + dispName(inn.battingTeam, lwName) + ' ' + lfig.runs + ' (' + lfig.balls + ')').toUpperCase()) };
         }
         if (k === 'extras'){
           var ex = innExtras(inn);
@@ -30372,7 +30670,7 @@
           if (ex.legbye) parts.push('LB ' + ex.legbye);
           if (ex.bye) parts.push('B ' + ex.bye);
           if (ex.penalty) parts.push('PEN ' + ex.penalty);
-          return { html: overlayLineSpan('EXTRAS ' + ex.total + (parts.length ? ' (' + parts.join(', ') + ')' : '')), hideChips: false };
+          return { html: overlayLineSpan('EXTRAS ' + ex.total + (parts.length ? ' (' + parts.join(', ') + ')' : '')) };
         }
         if (k === 'last5'){
           var winOvers = Math.min(5, Math.floor(inn.legalBalls / 6));
@@ -30384,7 +30682,7 @@
           }
           var lr = 0, lw = 0;
           for (var wj = startI; wj < dels.length; wj++){ lr += parseBallRuns(dels[wj].text); if (isWicketBall(dels[wj])) lw++; }
-          return { html: overlayLineSpan('LAST ' + winOvers + ' OVERS ' + lr + '/' + lw), hideChips: false };
+          return { html: overlayLineSpan('LAST ' + winOvers + ' OVERS ' + lr + '/' + lw) };
         }
         if (k === 'milestone'){
           if (S.status !== 'live') return null;
@@ -30401,12 +30699,12 @@
             }
           });
           if (!best) return null;
-          return { html: overlayLineSpan((dispName(inn.battingTeam, best.name) + ' ON ' + best.runs + '* — ' + best.away + ' AWAY FROM ' + best.mark).toUpperCase()), hideChips: false };
+          return { html: overlayLineSpan((dispName(inn.battingTeam, best.name) + ' ON ' + best.runs + '* — ' + best.away + ' AWAY FROM ' + best.mark).toUpperCase()) };
         }
         if (k === 'toss'){
           if (!S.tossWinner) return null;
           var tt = S.tossInfo ? String(S.tossInfo).replace(/\.\s*$/, '') : (S.tossWinner + ' won the toss');
-          return { html: overlayLineSpan(tt.toUpperCase()), hideChips: false };
+          return { html: overlayLineSpan(tt.toUpperCase()) };
         }
         return null;
       }
@@ -34432,6 +34730,13 @@
         if (v !== 'scoreboard' && typeof liveSbReturn !== 'undefined' && liveSbReturn){
           liveSbReturn = null;
         }
+        /* The Overlay page is display-only (v361): entering it —
+           by link or by tab — puts it in clean (transparent)
+           mode, and leaving it ends the mode: its body-wide
+           transparency and hidden chrome belong to that page
+           alone. */
+        if (v !== 'overlay' && cleanMode){ try { setCleanMode(false, true); } catch(e){} }
+        if (v === 'overlay'){ try { setCleanMode(true, true); } catch(e){} }
         document.body.classList.toggle('scoreboard-clean', v==='scoreboard');
         /* The header (brand bar) belongs to the home pages only —
            mode chooser, Scorer Console home, Live Matches home.
@@ -34788,18 +35093,31 @@
         document.addEventListener('click', swallow, true);
         setTimeout(function(){ document.removeEventListener('click', swallow, true); }, 400);
       }, { passive: true });
-      function toggleClean(){
-        cleanMode=!cleanMode;
-        $('overlayStage').classList.toggle('clean', cleanMode);
-        $('overlayHelp').style.display = cleanMode ? 'none':'block';
-        var obt = $('overlayBackTop'); if (obt) obt.style.display = cleanMode ? 'none':'flex';
-        document.querySelector('.topbar').style.display = cleanMode ? 'none':'block';
+      /* Clean (overlay-only / transparent) mode (v361): the
+         Broadcast Overlay page is a pure display surface — it
+         is what the viewers see through PRISM — so it carries
+         NO buttons or controls at all: no heading, no badge
+         row, no command panel, not even a corner button back
+         to the controls. Entering the page (by the overlay
+         link or the in-app tab) puts it in this mode — app
+         chrome hidden, page background fully transparent,
+         only the scoreboard on screen — and because entering
+         it is part of the overlay route itself, a refresh
+         lands back in it. Leaving the page ends the mode (see
+         setView). Every overlay command lives in the Scorer
+         Console's Overlay Commands panel and reaches this
+         page through the synced match state. */
+      function setCleanMode(on, silent){
+        cleanMode = !!on;
+        var st = $('overlayStage'); if (st) st.classList.toggle('clean', cleanMode);
+        var tb = document.querySelector('.topbar'); if (tb) tb.style.display = cleanMode ? 'none' : 'block';
         /* Clean mode is edge-to-edge: the page side padding goes
-           too, so the scaled bar spans the full width. */
+           too, so the scaled bar spans the full width — and the
+           page background itself turns transparent (overlay-only),
+           so a PRISM / OBS source shows nothing but the bar. */
         document.body.classList.toggle('ov-clean', cleanMode);
+        document.body.classList.toggle('overlay-only', cleanMode);
         try { scheduleFitOverlay(); } catch(e){}
-        $('btnClean').textContent = cleanMode ? 'Back to Normal View' : 'Enable Overlay Only (Transparent) Mode';
-        if (cleanMode) toast('Transparent mode — only the score bar is visible. Reload the page to go back, or just use this link in OBS.');
       }
 
       /* ---------- init from URL ---------- */
@@ -34946,6 +35264,9 @@
           document.body.classList.add('viewer-mode');
           document.body.classList.add('link-viewer');
           setView('overlay');
+          /* The overlay link opens straight into clean
+             (transparent) mode — only the scoreboard (v361). */
+          try { setCleanMode(true, true); } catch(e){}
         }
         else if (hashView === 'history'){
           /* A plain #history link carries no ?view= of its own: on a
@@ -34977,6 +35298,9 @@
           document.body.classList.add('viewer-mode');
           document.body.classList.add('link-viewer');
           setView('overlay');
+          /* The overlay link opens straight into clean
+             (transparent) mode — only the scoreboard (v361). */
+          try { setCleanMode(true, true); } catch(e){}
         }
         else if (isControlLink) enterControlMode();
         else if (isViewerLink) enterViewerHome(true);
