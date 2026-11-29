@@ -3129,6 +3129,13 @@
       .dots-wrap{position:relative;flex:none}
       .dots-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 0 6px}
       .dots-btn:active{transform:scale(.94)}
+      /* v348: header Search icon sits immediately left of the 3-dots
+         button (the Scorer Console's full-width Search box is gone);
+         same round chip as the dots button so the pair reads as one
+         cluster at the header's right edge. */
+      .top-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+      .search-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+      .search-btn:active{transform:scale(.94)}
       .dots-menu{position:absolute;top:calc(100% + 8px);right:0;min-width:196px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;z-index:70}
       .dots-menu[hidden]{display:none}
       .dots-item{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:none;border:none;padding:12px;font-size:15.5px;font-weight:700;color:var(--ink);border-radius:8px;cursor:pointer;font-family:inherit}
@@ -3350,12 +3357,15 @@
           </div>
         </div>
         <span class="conn" id="connPill"><span class="conn-label" id="connLabel">● Local Mode — Live across tabs in this browser</span><span class="conn-timer" id="connTimer" hidden aria-hidden="true"></span></span>
+        <div class="top-actions">
+          <button type="button" class="search-btn" id="homeSearchBtn" aria-label="Search players, teams and tournaments" onclick="openSearch()">🔍</button>
         <div class="dots-wrap">
           <button type="button" class="dots-btn" id="homeDotsBtn" aria-label="More options" aria-haspopup="true" aria-expanded="false" onclick="toggleDotsMenu(event)">⋮</button>
           <div class="dots-menu" id="homeDotsMenu" hidden role="menu" aria-label="Home options">
             <button type="button" class="dots-item" role="menuitem" onclick="dotsSignIn()">👤 Sign In</button>
             <button type="button" class="dots-item" role="menuitem" onclick="dotsInstructions()">📖 Instructions</button>
           </div>
+        </div>
         </div>
       </div>
       <nav class="segmentbar" id="segmentBar" aria-label="Choose mode" hidden>
@@ -3473,9 +3483,6 @@
           </button>
           <button type="button" class="console-opt co-history" onclick="setView('history')">
             <span class="co-title">📜 History &amp; Reports</span>
-          </button>
-          <button type="button" class="console-opt co-search" onclick="openSearch()">
-            <span class="co-title">🔍 Search Players, Teams &amp; Tournaments</span>
           </button>
           <button type="button" class="console-opt co-admins" id="consoleManageAdmin" onclick="openManageAdmins()" hidden>
             <span class="co-title">🛡️ Manage Admin</span>
@@ -4983,7 +4990,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v347';
+      var APP_VERSION = 'v348';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
