@@ -396,6 +396,16 @@
       .owner-note{display:none;background:#fdf0d5;border:1px solid #eec27a;color:#7a4d05;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:600;margin-bottom:10px}
       @media (prefers-color-scheme: dark){.owner-note{background:#3a2c10;color:#f5c877;border-color:#6b5518}}
       .owner-note.show{display:block}
+      /* Blocked-tap banner (v380): when a scoring tap is refused,
+         the reason shows HERE, inside the pad — persistent, with
+         its way out (Take Over / dismiss) — never only in a toast,
+         because toast() is a no-op in this app and a refusal the
+         scorer cannot see reads as a frozen pad. */
+      .pad-block{display:none;background:#fdecec;border:1px solid #e5a49c;color:#8c2b1f;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:600;margin-bottom:10px}
+      @media (prefers-color-scheme: dark){.pad-block{background:#3a1f1a;color:#f3b3a7;border-color:#6e352b}}
+      #padBlockNote.show{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #padBlockNote .lock-msg{flex:1 1 auto;min-width:0}
+      #padBlockNote .lock-side{flex:0 1 auto;display:flex;flex-direction:row;align-items:center;gap:6px}
       /* View-only timer (v372): the pad's lock banner keeps its
          reason on the left; the right side carries how long the pad
          has been in View Only Mode (ticking) and the short cause. */
@@ -4127,6 +4137,7 @@
           <div class="mc-notes">
             <div class="sync-gate" id="syncGateNote" role="status">⏳ Connecting to Firebase…</div>
             <div class="owner-note" id="ownerLockNote" role="status"></div>
+            <div class="pad-block" id="padBlockNote" role="alert"></div>
             <div class="mc-hint" id="slotHint" role="status"></div>
             <div class="mc-so-banner" id="mcSoBanner" hidden></div>
             <div class="pending-note" id="pendingNote"></div>
@@ -5370,7 +5381,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v379';
+      var APP_VERSION = 'v380';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -5932,7 +5943,7 @@
           padCard.querySelectorAll('button').forEach(function(b){
             /* The gate / lock notes carry their own way out (Retry
                now) — those buttons stay tappable while locked. */
-            if (b.closest && (b.closest('#syncGateNote') || b.closest('#ownerLockNote'))) return;
+            if (b.closest && (b.closest('#syncGateNote') || b.closest('#ownerLockNote') || b.closest('#padBlockNote'))) return;
             /* The Save Result button's enabled state belongs to
                renderTournament (finished two-innings matches only) —
                unlocking the pad must not re-enable it mid-match. The
@@ -5949,6 +5960,7 @@
       function scoringLocked(){
         if (!fbConnecting) return false;
         toast('⏳ Still loading the live match from Firebase — scoring unlocks in a moment');
+        showPadBlock('connect', '⏳ <b>Still loading the live match from Firebase</b> — scoring unlocks in a moment. If this stays, check the internet connection.', false);
         return true;
       }
       /* ---------- data-light sync (v204): the live match and the library travel separately ----------
@@ -6245,6 +6257,12 @@
           fbDisplacedBy = { id: String(fbSessionBeatId), name: s.name || '' };
           stopSessionHeartbeat();
           toast('🔄 ' + (s.name || 'Another scorer') + ' has taken over scoring this match — your pad is resting. Tap Take Over on the banner to score again.');
+          /* v380: the toast above is a no-op in this app, so the
+             takeover ALSO lands in the pad's blocked-tap banner the
+             moment it happens — reason + Take Over button, on the
+             pad itself, without waiting for the scorer to tap a
+             dead button and wonder why nothing moved. */
+          showPadBlock('displaced', '🔄 <b>' + esc(s.name || 'Another scorer') + ' took over scoring this match</b> — your pad is resting. Tap Take Over to score again.', true);
         }
       }
       function writeMatchSession(id, val){
@@ -9208,16 +9226,19 @@
         var inn = S.current;
         if (inn.awaitingBowler){
           toast('Pick the bowler for the next over first — the bowler who bowled the last over cannot bowl again straight away');
+          showPadBlock('play', '🎯 <b>Pick the bowler for the next over first</b> — the bowler who bowled the last over cannot bowl again straight away.', false);
           try { maybeBowlerAsk(); } catch(e){}
           return false;
         }
         if (!inn.striker || !inn.nonStriker || !inn.bowler){
           markMissingPlayerSlots();
           toast('Select the striker, non-striker and bowler from the dropdowns first');
+          showPadBlock('play', '👥 <b>Select the striker, non-striker and bowler</b> from the dropdowns first.', false);
           return false;
         }
         if (inn.striker === inn.nonStriker){
           toast('The same player cannot be both striker and non-striker — pick two different batters');
+          showPadBlock('play', '👥 <b>The same player cannot be both striker and non-striker</b> — pick two different batters.', false);
           return false;
         }
         var sb = null, nb = null;
@@ -9227,6 +9248,7 @@
         }
         if ((sb && sb.out) || (nb && nb.out)){
           toast(((sb && sb.out) ? inn.striker : inn.nonStriker) + ' is already out in this innings — pick another batter');
+          showPadBlock('play', '👥 <b>' + esc((sb && sb.out) ? inn.striker : inn.nonStriker) + ' is already out</b> in this innings — pick another batter.', false);
           return false;
         }
         return true;
@@ -9263,7 +9285,7 @@
         return false;
       }
       function matchFinishedGuard(){
-        if (S.status === 'finished'){ toast(S.awaitingFinish ? 'Play is over — tap Finish Match to complete this match, or Undo to take back the last ball.' : 'This match is finished — scoring is closed. Start a new match to score again.'); return true; }
+        if (S.status === 'finished'){ toast(S.awaitingFinish ? 'Play is over — tap Finish Match to complete this match, or Undo to take back the last ball.' : 'This match is finished — scoring is closed. Start a new match to score again.'); showPadBlock('play', S.awaitingFinish ? '🏁 <b>Play is over</b> — tap Finish Match to complete this match, or Undo to take back the last ball.' : '🏁 <b>This match is finished</b> — scoring is closed. Start a new match to score again.', false); return true; }
         return false;
       }
       /* While the completed 1st innings waits for its End Innings
@@ -9276,6 +9298,7 @@
         var inn = S.current;
         if (!(inn.wickets >= wicketsLimit() || inn.legalBalls >= effMaxBalls())){ S.inningsEndReady = false; return false; }
         toast('Innings complete — tap End Innings to close the 1st innings, or Undo to take back the last ball.');
+        showPadBlock('play', '🏏 <b>Innings complete</b> — tap End Innings to close the 1st innings, or Undo to take back the last ball.', false);
         return true;
       }
       /* ---------- in-page confirmation dialog (the browser's own dialog does not work in the app) ---------- */
@@ -10357,7 +10380,7 @@
       /* ---------- scoring ---------- */
       function snapshot(){ undoStack.push(deep(S)); if (undoStack.length>60) undoStack.shift(); persistUndoStack(); }
 
-      function scoreRuns(n){ if (scoringLocked()) return; if (!requireLiveOwner('score')) return; if (matchFinishedGuard()) return; if (inningsEndGuard()) return; syncPlayersFromInputs(); if (!playersSelected()) return; if (pendingExtra){ completeExtra(n); } else { applyBatRuns(n); } }
+      function scoreRuns(n){ if (scoringLocked()) return; if (!requireLiveOwner('score')) return; if (matchFinishedGuard()) return; if (inningsEndGuard()) return; syncPlayersFromInputs(); if (!playersSelected()) return; clearPadBlock(); if (pendingExtra){ completeExtra(n); } else { applyBatRuns(n); } }
 
       function applyBatRuns(n){
         snapshot(); syncPlayersFromInputs();
@@ -10382,6 +10405,7 @@
         if (matchFinishedGuard()) return;
         if (inningsEndGuard()) return;
         syncPlayersFromInputs(); if (!playersSelected()) return;
+        clearPadBlock();
         /* A No-Ball can carry byes / leg-byes on the SAME delivery
            (the batters crossed without the bat touching the ball),
            so NB combines with Bye / LB into one pending extra —
@@ -10820,6 +10844,7 @@
         if (matchFinishedGuard()) return;
         if (inningsEndGuard()) return;
         syncPlayersFromInputs(); if (!playersSelected()) return;
+        clearPadBlock();
         /* A pending extra no longer blocks a wicket: a batter can be
            stumped off a wide, run out off a no-ball, and so on — the
            panel records the wicket on that pending delivery. */
@@ -10912,6 +10937,7 @@
         if (!requireLiveOwner('score')) return;
         if (matchFinishedGuard()) return;
         syncPlayersFromInputs(); if (!playersSelected()) return;
+        clearPadBlock();
         snapshot(); syncPlayersFromInputs();
         if (S.status === 'inningsBreak') S.status = 'live';
         pendingExtra = null; renderPending();
@@ -21734,22 +21760,37 @@
         return false;
       }
       function requireLiveOwner(what){
-        if (isViewerSession()){ toast('👀 View-only — open the control link and sign in as the match owner to ' + what + '.'); return false; }
+        if (isViewerSession()){ toast('👀 View-only — open the control link and sign in as the match owner to ' + what + '.'); showPadBlock('owner', '👀 <b>View-only</b> — open the control link and sign in as the match owner to ' + esc(what) + '.', false); return false; }
         if (!liveMatchExists()) return true;
         /* Take Over (v374): no session gate here — another
            account's scoring session never blocks a scoring action.
            Scoring changes hands only through the confirmed Take
            Over (DO SCORING on the Open Match page, or the Take
            Over button on a displaced pad's banner). */
+        /* Resting pad (v380): the ONE session effect v374 kept —
+           this device WAS scoring and another account took over —
+           used to rest the pad only by disabling its buttons
+           (applyOwnerLocks), so a tap landing before the disable,
+           or on a control the disable missed, either scored from
+           a resting pad or died with no word. The gate itself now
+           refuses, and the refusal carries the reason + the Take
+           Over button in the pad's banner. DO SCORING / SAVE on
+           the Open Match page never pass through here, so the
+           hand-over path is untouched. */
+        if (fbDisplacedBy && S && S.matchId != null && String(S.matchId) === fbDisplacedBy.id){
+          showPadBlock('displaced', '🔄 <b>' + esc(fbDisplacedBy.name || 'Another scorer') + ' took over scoring this match</b> — your pad is resting. Tap Take Over to score again.', true);
+          return false;
+        }
         if (isSuperAdmin()) return true; /* the Super Admin manages every match (v295) */
         if (designatedScorer()) return true; /* the named scorer's Gmail may score this match */
         var o = S.ownerUid || '';
         if (!o){
-          if (!currentUid()){ toast('🔑 Sign in with Google to ' + what + ' — the first account to sign in on the control side becomes this match\'s owner.'); return false; }
+          if (!currentUid()){ toast('🔑 Sign in with Google to ' + what + ' — the first account to sign in on the control side becomes this match\'s owner.'); showPadBlock('owner', '🔑 <b>Sign in with Google</b> to ' + esc(what) + ' — the first account to sign in on the control side becomes this match\'s owner.', false); return false; }
           claimLiveMatch(); commit('Match owner recorded', true); return true;
         }
         if (o !== currentUid()){
           toast('🔒 Only the match owner (' + (S.ownerName || 'another account') + ') can ' + what + '. You are ' + (authUser ? ('signed in as ' + authDisplayName()) : 'in guest mode') + ' — view-only for this match.');
+          showPadBlock('owner', '🔒 <b>Only the match owner</b> (' + esc(S.ownerName || 'another account') + ') can ' + esc(what) + '. You are ' + (authUser ? ('signed in as ' + esc(authUser.email || authDisplayName())) : 'in guest mode') + ' — view-only for this match.', false);
           return false;
         }
         return true;
@@ -21859,6 +21900,41 @@
         if (!o) return '🔑 <b>Sign in with Google to score</b>';
         return '🔒 <b>View-only</b>' + (S.ownerName ? ' — ' + esc(S.ownerName) : '');
       }
+      /* ---------- blocked-tap banner (v380) ----------
+         WHY: every pad guard (scoringLocked, requireLiveOwner,
+         matchFinishedGuard, inningsEndGuard, playersSelected)
+         explained its refusal ONLY through toast() — and toast()
+         is a retired no-op in this app (owner's rule: no pop-up
+         messages). So when a tap was refused mid-entry — the
+         reported case: a Designated Scorer's Wide armed, then the
+         4 tap silently did nothing and the Wide stayed lit — the
+         pad looked frozen: no run, no reason, no way forward.
+         NOW every refusal ALSO paints its reason into the pad's
+         own banner (#padBlockNote, in the pad card, scrolled into
+         view), with the way out where one exists: a Take Over
+         button when the pad is resting after a takeover, a ✕ to
+         dismiss otherwise. The banner clears when the block
+         resolves (applyOwnerLocks, for lock kinds) or when a
+         scoring tap next gets through. showPadBlock paints only
+         while the scorer pad is the current view, so a refusal
+         raised from another screen never leaves a stale banner
+         waiting on the pad. */
+      var padBlockKind = '';
+      function showPadBlock(kind, html, withTakeOver){
+        if (typeof currentViewName !== 'undefined' && currentViewName !== 'scorer') return;
+        padBlockKind = kind;
+        var n = $('padBlockNote'); if (!n) return;
+        n.innerHTML = '<span class="lock-msg">' + html + '</span><span class="lock-side">'
+          + (withTakeOver ? '<button type="button" class="btn sm" onclick="padTakeOver()">Take Over</button>' : '')
+          + '<button type="button" class="btn sm ghost" onclick="clearPadBlock()" aria-label="Dismiss">✕</button></span>';
+        n.classList.add('show');
+        try { n.scrollIntoView({ block: 'nearest' }); } catch(e){}
+      }
+      function clearPadBlock(){
+        padBlockKind = '';
+        var n = $('padBlockNote'); if (!n) return;
+        n.classList.remove('show'); n.innerHTML = '';
+      }
       /* The displaced scorer's way back (v374): the pad banner's
          Take Over button. If the other scorer is still live, the
          same confirmation as DO SCORING asks first; if their claim
@@ -21903,6 +21979,14 @@
         }
         if (locked) setPadLocked(true);
         else if (fbReady || !fbConnecting) setPadLocked(false);
+        /* Blocked-tap banner (v380): a lock-kind banner clears
+           itself the moment the lock it named is gone — the pad
+           unlocked, or Firebase answered — so it can never linger
+           as a stale warning on a working pad. 'play' banners
+           (finished / innings complete / pick a player) clear on
+           the next scoring tap that gets through, or by ✕. */
+        if (!locked && (padBlockKind === 'displaced' || padBlockKind === 'owner')) clearPadBlock();
+        else if (padBlockKind === 'connect' && fbReady) clearPadBlock();
         var tnLocked = false;
         try { tnLocked = tournamentLocked(); } catch(e){}
         var inTnViewer = document.body.classList.contains('viewer-mode');
