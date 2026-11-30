@@ -5370,7 +5370,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v376';
+      var APP_VERSION = 'v375';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6192,8 +6192,6 @@
       var fbDisplacedBy = null;   /* { id, name } — this device was scoring that match and another account took over (v374): its pad rests until it takes over in turn */
       var fbSessionNeedsAuth = false; /* matchSessions refused only because this device is not signed in yet — NOT a Rules problem (v325) */
       var fbSessionError = ''; /* the server's own words for the last matchSessions refusal (v373) — shown as the cause on the Open Match page so a screenshot carries the real reason, not just the flags */
-      var fbSessionRetryTimer = null; /* a pending automatic re-attach after a refusal (v376) */
-      var fbSessionRetryCount = 0;    /* automatic re-attaches tried since the last good answer (v376) */
       var SESSION_STALE_MS = 90000; /* a claim with no heartbeat for 90 s is abandoned (v370) */
       var SESSION_BEAT_MS = 25000;  /* the holder refreshes `at` every 25 s (v370) */
       function matchSession(id){
@@ -6274,8 +6272,6 @@
             fbSessionDenied = false;
             fbSessionNeedsAuth = false;
             fbSessionError = '';
-            fbSessionRetryCount = 0;   /* v376: a good answer ends the re-attach campaign and clears the stale refusal with it */
-            if (fbSessionRetryTimer){ clearTimeout(fbSessionRetryTimer); fbSessionRetryTimer = null; }
             fbLastSnapAt = Date.now();
             noteDownload('matchSessions', snap.val());
             fbSessionMap = snap.val() || {};
@@ -6293,22 +6289,6 @@
                this listener, and its first answer clears the flag. */
             fbSessionError = (err && (err.message || err.code)) ? String(err.message || err.code) : String(err || 'Permission denied');
             if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true;
-            /* v376: a refusal while signed in is, in the confirmed
-               case, a read that went out before the restored
-               session reached the database connection — the Rules
-               allow this node for signed-in accounts, and the SDK
-               never retries a refused listener by itself, so the
-               refusal used to latch for the whole launch. Re-attach
-               a few times on a short delay instead; the first good
-               answer clears the flags (and onIdTokenChanged above
-               re-attaches the moment the token lands). */
-            if (authUser && fbSessionRetryCount < 3 && !fbSessionRetryTimer){
-              fbSessionRetryTimer = setTimeout(function(){
-                fbSessionRetryTimer = null;
-                fbSessionRetryCount++;
-                try { attachSessionListener(); } catch(e){}
-              }, 3000);
-            }
           });
         } catch(e){ fbSessionRef = null; fbSessionError = (e && e.message) ? String(e.message) : String(e || ''); if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true; }
       }
@@ -19252,7 +19232,7 @@
           return '<div class="hm-sec"><div class="hm-sec-head"><h3>Profile</h3></div>'
             + '<div class="hm-profile hm-profile-guest">'
             + '<span class="hm-pf-photo"><span class="hm-pf-ini" aria-hidden="true">👤</span></span>'
-            + '<span class="hm-pf-main"><span class="hm-pf-name">Guest mode</span><span class="hm-pf-sub">View only · Firebase sign-in: none (Guest)</span><span class="hm-pf-rule"></span>'
+            + '<span class="hm-pf-main"><span class="hm-pf-name">Guest mode</span><span class="hm-pf-sub">View only</span><span class="hm-pf-rule"></span>'
             + '<button type="button" class="hm-pf-signin" onclick="event.stopPropagation();signInWithGoogle()">' + googleGlyph() + 'Sign in with Google</button>'
             + (homeSignInError ? '<span class="hm-pf-err">' + esc(homeSignInError) + '</span>' : '')
             + (homeSignInError && homeSignInRetry ? '<button type="button" class="hm-pf-retry" onclick="event.stopPropagation();signInWithGoogle()">Retry</button>' : '')
@@ -20954,13 +20934,9 @@
       /* v369: while a previous sign-in is still being restored on
          this launch, the surfaces show "Signing you in…" — never a
          Guest card — until the restore settles one way or the
-         other. v376: the restore below is a short campaign of
-         retried attempts, not a single shot — its bookkeeping
-         (attempts so far, the pending retry timer, the in-flight
-         guard, and the explicit-sign-out latch that retries must
-         never undo) lives here. */
-      var authRestorePending = false;
-      var nativeRestoreAttempts = 0, nativeRestoreTimer = null, nativeRestoreInFlight = false, nativeSignOutDone = false;
+         other. nativeRestoreTried keeps the native-session restore
+         below to a single attempt per launch. */
+      var authRestorePending = false, nativeRestoreTried = false;
       /* The Auth library no longer holds up the connection (v234):
          the head loader declares the database ready the moment it
          lands and fires this hook when the Auth build arrives. If
@@ -20998,13 +20974,7 @@
           setTimeout(function(){ if (authRestorePending && !authUser) settleAuthRestore(); }, 15000);
           fbAuth.onAuthStateChanged(function(user){
             authUser = user || null;
-            if (authUser){ authRestorePending = false; homeSignInError = ''; homeSignInRetry = false;   /* v320: a landed sign-in clears the guest card's failure note */
-              /* v376: a landed session ends the restore campaign —
-                 no pending retry may fire after it, and the next
-                 campaign (a later sign-out is a fresh latch, set
-                 by signOutUser itself) starts from zero. */
-              nativeRestoreAttempts = 0; nativeSignOutDone = false;
-              if (nativeRestoreTimer){ clearTimeout(nativeRestoreTimer); nativeRestoreTimer = null; } }
+            if (authUser){ authRestorePending = false; homeSignInError = ''; homeSignInRetry = false; }   /* v320: a landed sign-in clears the guest card's failure note */
             else if (authRestorePending){ try { tryRestoreNativeSession(); } catch(e){ settleAuthRestore(); } }
             renderAuthBar();
             try { applyAdminUi(); } catch(e){}
@@ -21038,23 +21008,6 @@
             try { renderMyTeams(); } catch(e){}
             try { renderOmFixtures(); } catch(e){}
           }, function(err){ renderAuthBar(); });
-          /* v376: a token landing — or refreshing — is the other
-             moment the database connection starts carrying this
-             sign-in. A matchSessions listener refused earlier
-             (the classic cold start: the read went out before the
-             restored session reached the connection, and the SDK
-             never retries a refused listener by itself) is
-             attached again here, and its first good answer clears
-             the latched refusal; the pad's locks re-read the same
-             state at the same moment. */
-          if (fbAuth.onIdTokenChanged){
-            try {
-              fbAuth.onIdTokenChanged(function(user){
-                if (user && (fbSessionDenied || fbSessionNeedsAuth)){ try { attachSessionListener(); } catch(e){} }
-                try { applyOwnerLocks(); } catch(e){}
-              }, function(){});
-            } catch(e){}
-          }
           /* A redirect sign-in (the fallback when popups are blocked)
              completes here; a failure is reported, never hidden. */
           if (fbAuth.getRedirectResult){
@@ -21084,81 +21037,37 @@
          session — the same account, the same uid, so their
          matches, their admin grants and a scoring session they
          left open without SAVE are theirs again, not "another
-         scorer's". An explicit sign-out signs the plugin out too,
-         so nothing is resurrected after it.
-         v376: the restore is no longer a single shot. On the
-         owner's phone the one attempt found nothing — the bridge
-         can finish listing its plugins a beat after the page's
-         first auth answer, a cold device can answer the probe
-         slower than its timeout, and the Auth library can lag
-         the token exchange — and the launch then sat in Guest
-         for good: Profile showed the account the APP remembered
-         while Firebase held no session at all, so the pad stayed
-         View-only and matchSessions refused its read. Now every
-         inconclusive outcome (plugin not reachable yet, probe
-         timed out, no token yet, provider not ready, exchange
-         failed) schedules another attempt instead of settling;
-         only a DEFINITIVE answer settles the launch — the probe
-         proving the plugin's native side is broken, or the
-         plugin answering that nobody is signed in natively.
-         Coming back to the app (below) is a fresh chance too. */
-      function scheduleNativeRestoreRetry(){
-        if (authUser || nativeSignOutDone || nativeRestoreTimer) return;
-        if (nativeRestoreAttempts >= 5){ settleAuthRestore(); return; }
-        var delay = nativeRestoreAttempts <= 1 ? 4000 : 10000;
-        nativeRestoreTimer = setTimeout(function(){
-          nativeRestoreTimer = null;
-          if (!authUser && !nativeSignOutDone) tryRestoreNativeSession();
-        }, delay);
-      }
+         scorer's". Runs once per launch; any failure settles to
+         the plain Guest state, and an explicit sign-out signs
+         the plugin out too, so nothing is resurrected after it. */
       function tryRestoreNativeSession(){
         if (authUser){ authRestorePending = false; return; }
-        if (nativeSignOutDone){ settleAuthRestore(); return; }
-        if (nativeRestoreInFlight) return;
+        if (nativeRestoreTried){ settleAuthRestore(); return; }
+        nativeRestoreTried = true;
         var nativeAuth = null;
         try { nativeAuth = nativeAuthPlugin(); } catch(e){}
-        if (!nativeAuth || typeof nativeAuth.getCurrentUser !== 'function'){
-          /* Not reachable YET is not "not there": count the
-             attempt and let the retry schedule decide whether
-             this launch still has attempts left. */
-          nativeRestoreAttempts++;
-          scheduleNativeRestoreRetry();
-          return;
-        }
-        nativeRestoreInFlight = true;
-        nativeRestoreAttempts++;
+        if (!nativeAuth || typeof nativeAuth.getCurrentUser !== 'function'){ settleAuthRestore(); return; }
         var settled = false;
-        var timer = setTimeout(function(){ if (!settled){ settled = true; nativeRestoreInFlight = false; scheduleNativeRestoreRetry(); } }, 12000);
-        function done(){ if (!settled){ settled = true; clearTimeout(timer); nativeRestoreInFlight = false; } }
+        var timer = setTimeout(function(){ if (!settled){ settled = true; settleAuthRestore(); } }, 10000);
+        function done(){ if (!settled){ settled = true; clearTimeout(timer); } }
         nativeAuthProbeOnce(nativeAuth).then(function(ready){
-          if (ready === 'broken'){ done(); settleAuthRestore(); return null; }   /* the plugin's native side is provably dead — retrying cannot help */
-          if (ready === 'timeout'){ done(); scheduleNativeRestoreRetry(); return null; }   /* a slow answer on a cold device proves nothing either way */
+          if (!ready){ done(); settleAuthRestore(); return null; }
           return nativeAuth.getCurrentUser();
         }).then(function(res){
           if (!res) return null;
           var nu = res.user || null;
-          if (!nu){ done(); settleAuthRestore(); return null; }   /* definitive: nobody is signed in natively — this device really is a Guest */
+          if (!nu){ done(); settleAuthRestore(); return null; }
           if (typeof nativeAuth.getIdToken !== 'function'){ done(); settleAuthRestore(); return null; }
           return nativeAuth.getIdToken().then(function(tok){
             var token = tok && tok.token;
-            if (!token){ done(); scheduleNativeRestoreRetry(); return; }
-            if (authUser || !fbAuth){ done(); return; }
-            if (!authProviderReady()){ done(); scheduleNativeRestoreRetry(); return; }   /* the Auth library is still arriving — the exchange gets another attempt */
+            if (!token || authUser || !fbAuth || !authProviderReady()){ done(); settleAuthRestore(); return; }
             var credential = firebase.auth.GoogleAuthProvider.credential(token);
             return fbAuth.signInWithCredential(credential).then(function(){
               done(); /* onAuthStateChanged lands the user and clears the pending state */
-            }).catch(function(){ done(); scheduleNativeRestoreRetry(); });
+            }).catch(function(){ done(); settleAuthRestore(); });
           });
-        }).catch(function(){ done(); scheduleNativeRestoreRetry(); });
+        }).catch(function(){ done(); settleAuthRestore(); });
       }
-      /* v376: returning to the app — reopened after being swiped
-         away, or the screen waking — is another chance for the
-         restore while this device still has no web session and
-         the user never signed out on purpose. */
-      document.addEventListener('visibilitychange', function(){
-        if (document.hidden || authUser || nativeSignOutDone || !fbAuth) return;
-        try { tryRestoreNativeSession(); } catch(e){}
-      });
       /* Inside the Android apps (Capacitor WebView — Viewer and
          Control alike), Google blocks the web popup/redirect sign-in
          (disallowed_useragent), so sign-in there is native only: the
@@ -21186,31 +21095,11 @@
       function nativeAuthPlugin(){
         try {
           if (!isNativeApp()) return null;
-          var C = window.Capacitor;
-          var p = C.Plugins && C.Plugins.FirebaseAuthentication;
+          var p = window.Capacitor.Plugins && window.Capacitor.Plugins.FirebaseAuthentication;
           if (p && typeof p.signInWithGoogle === 'function') return p;
-          /* v376: a plugin the bridge does not LIST under Plugins
-             can still be present natively — the download probe's
-             downloader is reached exactly that way (v343). Ask the
-             bridge whether FirebaseAuthentication is available and
-             register the proxy for it; a build that truly lacks
-             the plugin answers no here and nothing changes. The
-             registered proxy is cached: registering twice would
-             hand back a different object and defeat the probe
-             cache, which is keyed by plugin identity. */
-          var avail = false;
-          try { avail = typeof C.isPluginAvailable === 'function' && !!C.isPluginAvailable('FirebaseAuthentication'); } catch(e){}
-          if (avail && typeof C.registerPlugin === 'function'){
-            if (nativeAuthPluginReg && typeof nativeAuthPluginReg.signInWithGoogle === 'function') return nativeAuthPluginReg;
-            try {
-              var rp = C.registerPlugin('FirebaseAuthentication');
-              if (rp && typeof rp.signInWithGoogle === 'function'){ nativeAuthPluginReg = rp; return rp; }
-            } catch(e){}
-          }
         } catch(e){}
         return null;
       }
-      var nativeAuthPluginReg = null;   /* the registerPlugin proxy, once made (v376) */
       /* The plugin can be present in the page while its Android side is
          not actually initialised (its internal FirebaseAuth object is
          null) — calling signInWithGoogle() then dies inside the plugin
@@ -21222,40 +21111,27 @@
          a dead button. */
       /* The probe verdict is cached per plugin for the whole
          session (v234): probing on every sign-in tap could add up
-         to its timeout again and again, while the answer cannot
-         change while the app stays open.
-         v376: the verdict is three-way — 'ok', 'broken', 'timeout'
-         — and only the first two are cached. A timeout used to
-         resolve as plain false, indistinguishable from a proven-
-         broken plugin: on a cold start the probe's silence then
-         poisoned the whole launch (the restore gave up, and even
-         a later sign-in tap was told the plugin was broken). A
-         slow answer proves nothing, so it is never cached and
-         never treated as broken — callers retry it (the restore)
-         or simply proceed (a sign-in tap). */
+         to its 4-second timeout again and again, while the answer
+         cannot change while the app stays open. */
       var nativeProbeCache = null;
       function nativeAuthProbeOnce(nativeAuth){
         if (nativeProbeCache && nativeProbeCache.plugin === nativeAuth) return nativeProbeCache.promise;
         var p = nativeAuthProbe(nativeAuth);
-        var tracked = p.then(function(v){
-          if (v === 'timeout' && nativeProbeCache && nativeProbeCache.promise === tracked) nativeProbeCache = null;
-          return v;
-        });
-        nativeProbeCache = { plugin: nativeAuth, promise: tracked };
-        return tracked;
+        nativeProbeCache = { plugin: nativeAuth, promise: p };
+        return p;
       }
       function nativeAuthProbe(nativeAuth){
         return new Promise(function(resolve){
           var settled = false;
-          var timer = setTimeout(function(){ if (!settled){ settled = true; resolve('timeout'); } }, 6000);
-          function done(v){ if (!settled){ settled = true; clearTimeout(timer); resolve(v); } }
+          var timer = setTimeout(function(){ if (!settled){ settled = true; resolve(false); } }, 4000);
+          function done(ok){ if (!settled){ settled = true; clearTimeout(timer); resolve(ok); } }
           try {
-            if (typeof nativeAuth.getCurrentUser !== 'function'){ done('ok'); return; }
-            nativeAuth.getCurrentUser().then(function(){ done('ok'); }).catch(function(err){
+            if (typeof nativeAuth.getCurrentUser !== 'function'){ done(true); return; }
+            nativeAuth.getCurrentUser().then(function(){ done(true); }).catch(function(err){
               var msg = (err && err.message) ? err.message : String(err || '');
-              done(/null object reference/i.test(msg) ? 'broken' : 'ok');
+              done(!/null object reference/i.test(msg));
             });
-          } catch(e){ done('broken'); }
+          } catch(e){ done(false); }
         });
       }
       function isNativePluginCrash(msg){
@@ -21345,10 +21221,7 @@
         if (nativeAuth){
           toast('Opening Google sign-in…');
           nativeAuthProbeOnce(nativeAuth).then(function(ready){
-            /* v376: only a proven-broken plugin falls back — a
-               probe timeout proves nothing, so the sign-in itself
-               is attempted and its own result decides. */
-            if (ready === 'broken'){ showNativeSignInFallback(); return; }
+            if (!ready){ showNativeSignInFallback(); return; }
             nativeAuth.signInWithGoogle().then(function(res){
               var cred = res && res.credential;
               if (!cred || !cred.idToken) throw new Error('No Google credential returned by the app sign-in.');
@@ -21399,8 +21272,7 @@
       }
       function signOutUser(){
         if (!fbAuth) return;
-        nativeSignOutDone = true;   /* v376: an explicit sign-out is never undone by the restore campaign */
-        if (nativeRestoreTimer){ clearTimeout(nativeRestoreTimer); nativeRestoreTimer = null; }
+        nativeRestoreTried = true;   /* v369: an explicit sign-out is never undone by the launch restore */
         var nativeAuth = nativeAuthPlugin();
         var nativeOut = nativeAuth ? nativeAuth.signOut().catch(function(){}) : Promise.resolve();
         nativeOut.then(function(){ return fbAuth.signOut(); }).then(function(){ toast('Signed out — you are now in guest (view-only) mode'); }).catch(function(err){ toast('⚠️ Sign out failed: ' + ((err && err.message) ? err.message : err)); });
@@ -21428,7 +21300,7 @@
             : (myAdminRecord() ? '<span class="ab-badge admin">Admin</span>' : '<span class="ab-badge">Signed in</span>');
           html = '<div class="authbar"><div class="ab-main">' + eye + photo
             + '<div><div class="ab-name">' + esc(nm) + badge + '</div>'
-            + '<div class="ab-sub">' + esc(authUser.email || '') + (authUser.uid ? ' · uid …' + esc(String(authUser.uid).slice(-6)) : '') + '</div></div></div>'
+            + '<div class="ab-sub">' + esc(authUser.email || '') + '</div></div></div>'
             + '<button type="button" class="btn ghost sm" onclick="signOutUser()">Sign out</button></div>';
         } else if (authRestorePending) {
           /* v369: a previous sign-in is still being restored on
@@ -21440,7 +21312,7 @@
         } else {
           html = '<div class="authbar"><div class="ab-main"><span class="ab-avatar" aria-hidden="true">👤</span>'
             + '<div><div class="ab-name">Guest mode<span class="ab-badge" style="background:var(--chip);color:var(--muted);border:1px solid var(--line)">View only</span></div>'
-            + '<div class="ab-sub">Firebase sign-in: none — this device is a Guest</div></div></div>'
+            + '</div></div>'
             + '<button type="button" class="btn google" onclick="signInWithGoogle()">' + googleGlyph() + 'Sign in with Google</button></div>';
         }
         slots.forEach(function(s){ s.innerHTML = html; });
@@ -21677,15 +21549,10 @@
         if (fbDisplacedBy && S && S.matchId != null && String(S.matchId) === fbDisplacedBy.id){
           return 'Taken over by ' + (fbDisplacedBy.name || 'another scorer') + ' — tap Take Over to score again';
         }
-        if (!authUser) return 'Not signed in on this device — Firebase sees Guest';
+        if (!authUser) return 'Not signed in on this device';
         var o = S.ownerUid || '';
         if (!o) return 'No owner recorded yet';
-        /* v376: the account is named by its EMAIL, never only its
-           display name — two Google accounts can share the name
-           "Riasat Ali" while every gate in this app compares
-           email / uid, and a banner that showed the same name on
-           both sides hid exactly that. */
-        return 'Owner is ' + (S.ownerName || 'another account') + ' · you are ' + (authUser.email || authDisplayName());
+        return 'Owner is ' + (S.ownerName || 'another account') + ' · you are ' + authDisplayName();
       }
       function tickLockTimer(){
         if (!lockSinceAt) return;
@@ -33654,27 +33521,7 @@
       }
       function resumeMatch(id){
         id = String(id);
-        if (liveMatchInProgress() && String(S.matchId) === id){
-          /* v376: this shortcut used to jump straight to the pad
-             with NO gate at all, while applyOwnerLocks then locked
-             the pad from the auth state — entry and lock read two
-             different states, so the pad "opened but stayed
-             View-only" with the reason buried in the banner. The
-             shortcut now runs the SAME ownership gates the rest
-             of this function (and the pad lock) apply, so a match
-             this account may not score never opens the pad, and
-             one it may score is never locked on arrival. */
-          var pOwner = S.ownerUid || '';
-          if (pOwner && pOwner !== currentUid() && !isSuperAdmin() && !scorerHashMatches(S.scorerEmailHash)){
-            toast('🔒 This match belongs to ' + (S.ownerName || 'another account') + ' — only its owner' + (S.scorerEmailHash ? ' or its designated scorer' : '') + ' can resume scoring it. You are ' + (authUser ? ('signed in as ' + (authUser.email || authDisplayName())) : 'in guest mode (Firebase sees no sign-in on this device)') + '.');
-            return;
-          }
-          if (!pOwner && !currentUid()){
-            toast('🔑 Sign in with Google to resume this match — the first account to sign in on the control side becomes its owner.');
-            return;
-          }
-          setView('scorer'); return;
-        }
+        if (liveMatchInProgress() && String(S.matchId) === id){ setView('scorer'); return; }
         var list = pausedMatches();
         var idx = -1;
         list.forEach(function(p, i){ if (String(p.matchId) === id) idx = i; });
@@ -34699,19 +34546,10 @@
          never drift from the state it explains. */
       function omLockState(){
         if (fbSessionDenied){
-          /* v376: the cause no longer blames the database Rules —
-             the published Rules DO allow matchSessions for
-             signed-in accounts (verified in the Console). A
-             refusal that arrives while this device shows signed
-             in means the read went out before the sign-in reached
-             the database connection — the reopened-app case, where
-             the session had not restored yet — so the box says
-             that, names the account Firebase is being shown here,
-             and offers the Retry that re-attaches the listener. */
-          return { key: 'denied', cause: 'Cause: this device IS signed in' + (authUser ? ' as ' + (authUser.email || authDisplayName() || 'a Google account') : '')
+          return { key: 'denied', cause: 'Cause: this device IS signed in' + (authUser ? ' as ' + (authDisplayName() || 'a Google account') : '')
             + ', but Firebase refused the matchSessions read/write'
             + (fbSessionError ? ' — the server said: “' + fbSessionError + '”' : '')
-            + '. The database Rules are NOT the blocker — they allow matchSessions for signed-in accounts. This refusal means the read went out before this device\'s sign-in reached the database connection (the usual case: the app was reopened and the session had not restored yet). Scoring itself is NOT blocked — DO SCORING still works. Tap Retry to attach the indicator again; if it stays refused, sign out and sign in again.' };
+            + '. The published database Rules do not allow the matchSessions node yet, so this page cannot show who is scoring. Scoring itself is NOT blocked — DO SCORING still works. It clears on its own once the updated Rules (Firebase Setup) are published and the server answers this page.' };
         }
         if (fbSessionNeedsAuth || !authUser){
           if (authRestorePending){
@@ -34758,7 +34596,7 @@
         var sess = matchSession(om.liveId);
         var sessOther = otherLiveSession(om.liveId); /* v370: an abandoned claim (holder's app gone) shows as nobody scoring, not as a live session */
         var sTxt;
-        if (fbSessionDenied) sTxt = '⚠️ The who-is-scoring indicator is off — Firebase refused its read even though this device is signed in (the sign-in had not reached the database connection). Scoring itself is not blocked.';
+        if (fbSessionDenied) sTxt = '⚠️ The who-is-scoring indicator is off — it starts working once the updated database Rules (Firebase Setup) are published. Scoring itself is not blocked.';
         else if (fbSessionNeedsAuth || !authUser) sTxt = '⚠️ The who-is-scoring indicator is waiting for your Google sign-in on this device.';
         else if (sessOther) sTxt = '🔵 ' + (sessOther.name || 'Another scorer') + ' is scoring this match right now — tap DO SCORING and confirm Take Over to score it yourself.';
         else if (sess && sess.uid === currentUid()) sTxt = 'You are scoring this match — tap SAVE to hand scoring over.';
@@ -34776,28 +34614,13 @@
           st.innerHTML = scoreHtml
             + '<div class="om-lock-diag"><div class="om-lock-top"><span class="om-lock-msg">' + esc(sTxt) + '</span>'
             + '<span class="om-lock-timer" id="omLockTimer">⏱ ' + omLockElapsedText() + '</span></div>'
-            + '<div class="om-lock-cause" id="omLockCause">' + esc(lk.cause) + '</div>'
-            + ((lk.key === 'denied' || lk.key === 'needsauth') ? '<button type="button" class="btn sm" style="margin-top:8px" onclick="omRetryIndicator()">Retry</button>' : '')
-            + '</div>';
+            + '<div class="om-lock-cause" id="omLockCause">' + esc(lk.cause) + '</div></div>';
         } else {
           omLockKey = ''; omLockSinceAt = 0;
           st.innerHTML = scoreHtml + '<div class="om-live-sess">' + esc(sTxt) + '</div>';
         }
         var sc = $('omScorer');
         if (sc) sc.disabled = !lmCanEditScorer(sl);
-      }
-      /* The indicator's manual way back (v376): clear the latched
-         refusal and its stale server text, give the launch
-         restore another attempt when there is still no account,
-         and attach the session listener again — its first good
-         answer clears this box on its own. */
-      function omRetryIndicator(){
-        fbSessionDenied = false; fbSessionNeedsAuth = false; fbSessionError = '';
-        fbSessionRetryCount = 0;
-        if (fbSessionRetryTimer){ clearTimeout(fbSessionRetryTimer); fbSessionRetryTimer = null; }
-        if (!authUser && fbAuth){ try { tryRestoreNativeSession(); } catch(e){} }
-        try { attachSessionListener(); } catch(e){}
-        try { lmRenderLiveStatus(); } catch(e){}
       }
       /* The per-match scorer record for a match that is not on
          this device's pad (syncScorerNode serves the pad match):
