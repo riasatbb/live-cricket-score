@@ -331,7 +331,6 @@
       .sync-gate{display:none;background:#e8eff8;border:1px solid #b9d2ea;color:#175d8f;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:600;margin-bottom:10px}
       @media (prefers-color-scheme: dark){.sync-gate{background:#16283a;color:#a8cdf0;border-color:#2c4a68}}
       .sync-gate.show{display:block}
-      #omTakeoverBtn{background:#b3261e;border-color:#8f1d17;color:#fff}
       /* ---------- accounts & ownership (Google sign-in) ---------- */
       .authbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;margin-bottom:12px}
       .authbar .ab-main{flex:1;min-width:200px;display:flex;gap:11px;align-items:center}
@@ -3954,7 +3953,6 @@
           <div class="om-actions" id="omLiveActions" hidden>
             <button type="button" class="btn gold" onclick="lmSave()">Save</button>
             <button type="button" class="btn" onclick="lmDoScoring()">Do Scoring</button>
-            <button type="button" class="btn" id="omTakeoverBtn" hidden onclick="lmTakeOver()">Take over scoring</button>
           </div>
           <div class="om-viewmatch" id="omViewMatchWrap" hidden>
             <button type="button" class="btn ghost" onclick="lmViewMatch()">View Match</button>
@@ -5371,7 +5369,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v373';
+      var APP_VERSION = 'v374';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6061,7 +6059,7 @@
       var fbLegacyMigratedFor = ''; /* matchId this device has already moved out of the legacy node into its slot */
       var fbFirstSnapHook = null; /* set by initFirebaseWithConfig: the first-read logic + deferred listeners, run once by handleLiveSync */
       function multiLiveOn(){ return !!fbLiveRef && !fbMultiDenied; }
-      /* ---------- one scorer at a time (v298): the scoring session ----------
+      /* ---------- the scoring session (v298; lock removed v374): who is scoring ----------
          A match's score may be written by ONE account at a time.
          Whoever taps DO SCORING on the match's Open Match page
          claims that match's scoring session — a small record at
@@ -6099,10 +6097,22 @@
          next launch — before sign-in restored, or under any uid
          mismatch — the pad read that stale claim as "another
          scorer" and stayed View-only for the very person who had
-         been scoring. That was the lock trapping its own holder. */
+         been scoring. That was the lock trapping its own holder.
+         TAKE OVER (v374): the owner removed the lock altogether.
+         The session record no longer blocks anyone: it only says
+         WHO is scoring right now. An entitled account that wants
+         to score while another account is live is asked to confirm
+         a Take Over (DO SCORING on the Open Match page, or the
+         Take Over button on a displaced pad's banner); confirming
+         moves the record to them and opens their pad at once, and
+         the displaced device — which sees the record change hands
+         — rests its own pad with the reason showing, so two pads
+         never write the same match at once unknowingly. Nobody is
+         ever stuck: every rest carries its own way back in. */
       var fbSessionRef = null;    /* the matchSessions node (v298) */
       var fbSessionMap = {};      /* matchId (string) -> { uid, email, name, at } */
-      var fbSessionDenied = false; /* matchSessions refused by the Rules — the session lock is not in force */
+      var fbSessionDenied = false; /* matchSessions refused by the Rules — the who-is-scoring indicator is not in force */
+      var fbDisplacedBy = null;   /* { id, name } — this device was scoring that match and another account took over (v374): its pad rests until it takes over in turn */
       var fbSessionNeedsAuth = false; /* matchSessions refused only because this device is not signed in yet — NOT a Rules problem (v325) */
       var fbSessionError = ''; /* the server's own words for the last matchSessions refusal (v373) — shown as the cause on the Open Match page so a screenshot carries the real reason, not just the flags */
       var SESSION_STALE_MS = 90000; /* a claim with no heartbeat for 90 s is abandoned (v370) */
@@ -6131,6 +6141,30 @@
       }
       function sessionHeldByOther(id){
         return !!otherLiveSession(id);
+      }
+      /* Take Over (v374): the lock is gone — a session record no
+         longer blocks anyone from starting to score. Its one
+         remaining effect: when the account that IS scoring is
+         displaced by another account's Take Over, this device
+         notices the record change hands and rests its pad
+         (liveMatchLocked reads fbDisplacedBy), so two pads never
+         write the same match at once unknowingly. The displaced
+         scorer is never stuck: the banner on their pad carries a
+         Take Over button that hands scoring back after the same
+         confirmation. Runs on every session snapshot. */
+      function noteSessionDisplacement(){
+        if (fbDisplacedBy){
+          var cur = matchSession(fbDisplacedBy.id);
+          if (!cur || cur.uid === currentUid()) fbDisplacedBy = null;
+        }
+        if (fbSessionBeatId == null) return;
+        var s = matchSession(fbSessionBeatId);
+        if (!s){ stopSessionHeartbeat(); return; }
+        if (s.uid && s.uid !== currentUid()){
+          fbDisplacedBy = { id: String(fbSessionBeatId), name: s.name || '' };
+          stopSessionHeartbeat();
+          toast('🔄 ' + (s.name || 'Another scorer') + ' has taken over scoring this match — your pad is resting. Tap Take Over on the banner to score again.');
+        }
       }
       function writeMatchSession(id, val){
         if (!fbApp || id == null) return;
@@ -6163,6 +6197,7 @@
             fbSessionError = '';
             fbLastSnapAt = Date.now();
             fbSessionMap = snap.val() || {};
+            try { noteSessionDisplacement(); } catch(e){}
             try { applyOwnerLocks(); } catch(e){}
             if (typeof currentViewName !== 'undefined' && currentViewName === 'openmatch' && typeof om !== 'undefined' && om.liveId){ try { lmRenderLiveStatus(); } catch(e){} }
           }, function(err){
@@ -6181,6 +6216,7 @@
       }
       function claimMatchSession(id){
         if (!authUser || id == null) return;
+        if (fbDisplacedBy && String(id) === fbDisplacedBy.id) fbDisplacedBy = null; /* claiming a match un-rests this device for it (v374) */
         /* uid + display name only — never the email: a Gmail is
            private in this app by design (the match record itself
            keeps only its one-way hash), while a scorer's name is
@@ -21183,12 +21219,15 @@
       function liveMatchLocked(){
         if (isViewerSession()) return true;
         if (!liveMatchExists()) return false;
-        /* One scorer at a time (v298): while another account holds
-           this match's scoring session, the pad is locked for
-           everyone else — the Super Admin included, whose way in
-           is the takeover on the match's Open Match page (SAVE,
-           then DO SCORING), never a silent override here. */
-        if (sessionHeldByOther(S.matchId)) return true;
+        /* Take Over (v374): another account's scoring session no
+           longer locks this pad — the one-scorer lock is removed,
+           and DO SCORING's confirmation is the only gate. The one
+           session-based rest left: this device WAS scoring this
+           match and another account took it over — then this pad
+           rests until its scorer takes over in turn from the
+           banner (padTakeOver), so a takeover is never silent on
+           the displaced device. */
+        if (fbDisplacedBy && String(S.matchId) === fbDisplacedBy.id) return true;
         if (isSuperAdmin()) return false; /* the Super Admin scores any match (v295) */
         var o = S.ownerUid || '';
         if (o && o === currentUid()) return false;
@@ -21211,15 +21250,11 @@
       function requireLiveOwner(what){
         if (isViewerSession()){ toast('👀 View-only — open the control link and sign in as the match owner to ' + what + '.'); return false; }
         if (!liveMatchExists()) return true;
-        /* One scorer at a time (v298): while another account holds
-           this match's scoring session, no scoring-side action runs
-           for anyone else — the Super Admin's takeover lives on
-           the match's Open Match page (SAVE, then DO SCORING). */
-        var rsess = otherLiveSession(S.matchId);
-        if (rsess){
-          toast('🔒 ' + (rsess.name || 'Another scorer') + ' is scoring this match right now — scoring opens when they hand it over with Save.');
-          return false;
-        }
+        /* Take Over (v374): no session gate here — another
+           account's scoring session never blocks a scoring action.
+           Scoring changes hands only through the confirmed Take
+           Over (DO SCORING on the Open Match page, or the Take
+           Over button on a displaced pad's banner). */
         if (isSuperAdmin()) return true; /* the Super Admin manages every match (v295) */
         if (designatedScorer()) return true; /* the named scorer's Gmail may score this match */
         var o = S.ownerUid || '';
@@ -21310,14 +21345,8 @@
       function lockReasonShort(){
         if (isViewerSession()) return 'Viewer link — always view-only';
         if (!authUser && authRestorePending) return 'Sign-in restoring…';
-        var sess = (S && S.matchId != null) ? otherLiveSession(S.matchId) : null;
-        if (sess){
-          var base = 'Session held by ' + (sess.name || 'another scorer');
-          if (!authUser) base = 'Sign-in not restored — session held by ' + (sess.name || 'another scorer');
-          if (typeof sess.at === 'number' && sess.at){
-            base += ' · last heartbeat ' + Math.max(0, Math.round((Date.now() - sess.at) / 1000)) + 's ago';
-          }
-          return base;
+        if (fbDisplacedBy && S && S.matchId != null && String(S.matchId) === fbDisplacedBy.id){
+          return 'Taken over by ' + (fbDisplacedBy.name || 'another scorer') + ' — tap Take Over to score again';
         }
         if (!authUser) return 'Not signed in on this device';
         var o = S.ownerUid || '';
@@ -21331,14 +21360,35 @@
       }
       function ownerLockMessage(){
         if (!authUser && authRestorePending) return '⏳ <b>Signing you in…</b> — restoring your Google session on this device; your scoring access comes back on its own.';
-        var sess = (S && S.matchId != null) ? otherLiveSession(S.matchId) : null;
-        if (sess){
-          return '🔒 <b>' + esc(sess.name || 'Another scorer') + ' is scoring this match</b> — scoring opens when they hand it over with Save on the match\'s Open Match page.';
+        if (fbDisplacedBy && S && S.matchId != null && String(S.matchId) === fbDisplacedBy.id){
+          return '🔄 <b>' + esc(fbDisplacedBy.name || 'Another scorer') + ' took over scoring this match</b> — tap Take Over to score again.';
         }
         if (!authUser) return '🔑 <b>Not signed in on this device</b> — sign in with Google to score this match. If you already signed in and this stays, sign in again from the ⋮ menu.';
         var o = S.ownerUid || '';
         if (!o) return '🔑 <b>Sign in with Google to score</b>';
         return '🔒 <b>View-only</b>' + (S.ownerName ? ' — ' + esc(S.ownerName) : '');
+      }
+      /* The displaced scorer's way back (v374): the pad banner's
+         Take Over button. If the other scorer is still live, the
+         same confirmation as DO SCORING asks first; if their claim
+         has already lapsed, scoring simply resumes here. */
+      function padTakeOver(){
+        if (!S || S.matchId == null) return;
+        var id = String(S.matchId);
+        var sess = otherLiveSession(id);
+        if (!sess){
+          fbDisplacedBy = null;
+          try { claimMatchSession(id); } catch(e){}
+          try { applyOwnerLocks(); } catch(e){}
+          return;
+        }
+        var who = sess.name || 'Another scorer';
+        askVerify('Take over scoring?', who + ' is scoring this match right now. Take over scoring from ' + who + '? Everything scored so far is already saved — ' + who + '\'s pad will stop.', function(){
+          fbDisplacedBy = null;
+          try { claimMatchSession(id); } catch(e){}
+          try { applyOwnerLocks(); } catch(e){}
+          toast('▶ You are scoring this match now.');
+        });
       }
       /* Reflect the ownership state in the UI: the account bar, the
          scoring-pad lock + reason note, and the tournament editor's
@@ -21353,9 +21403,11 @@
           note.classList.toggle('show', locked);
           if (locked){
             if (!lockSinceAt) lockSinceAt = Date.now();
+            var displacedNow = !!(fbDisplacedBy && S && S.matchId != null && String(S.matchId) === fbDisplacedBy.id);
             note.innerHTML = '<span class="lock-msg">' + ownerLockMessage() + '</span>'
               + '<span class="lock-side"><span class="lock-timer" id="lockTimer">⏱ ' + lockElapsedText() + '</span>'
-              + '<span class="lock-reason" id="lockReason">' + esc(lockReasonShort()) + '</span></span>';
+              + '<span class="lock-reason" id="lockReason">' + esc(lockReasonShort()) + '</span>'
+              + (displacedNow ? '<button type="button" class="btn sm" style="margin-top:6px" onclick="padTakeOver()">Take Over</button>' : '') + '</span>';
           } else lockSinceAt = 0;
         }
         if (locked) setPadLocked(true);
@@ -33247,11 +33299,9 @@
           toast('🔑 Sign in with Google to resume this match — the first account to sign in on the control side becomes its owner.');
           return;
         }
-        var rsessC = otherLiveSession(id);
-        if (rsessC && !isSuperAdmin()){
-          toast('🔒 ' + (rsessC.name || 'Another scorer') + ' is scoring this match right now — scoring opens when they hand it over with Save.');
-          return;
-        }
+        /* Take Over (v374): another account's session no longer
+           blocks this tap — the page it opens asks for the Take
+           Over confirmation at DO SCORING instead. */
         omReturnChrome = null; /* control-side opening: no viewer chrome to restore on Back */
         openLiveMatchPage(id, 'resume');
       }
@@ -33299,17 +33349,11 @@
           toast('🔑 Sign in with Google to resume this match — the first account to sign in on the control side becomes its owner.');
           return;
         }
-        /* One scorer at a time (v298): a match whose scoring
-           session another account holds cannot be taken onto this
-           pad — it opens when the holder hands over with Save on
-           the match's Open Match page. The Super Admin resuming
-           here takes the session over (the console is his alone,
-           and everything scored so far is already saved). */
-        var rsess2 = otherLiveSession(id);
-        if (rsess2 && !isSuperAdmin()){
-          toast('🔒 ' + (rsess2.name || 'Another scorer') + ' is scoring this match right now — scoring opens when they hand it over with Save.');
-          return;
-        }
+        /* Take Over (v374): no session block here — the caller
+           that starts scoring (DO SCORING) has already confirmed
+           the Take Over when another account was scoring, and the
+           claim below simply moves the session record to this
+           account; the displaced device rests its own pad. */
         /* Swap: the match being scored now is parked, the picked one
            takes its place — neither is lost. */
         parkCurrentMatch();
@@ -33712,7 +33756,6 @@
         om.tossWinner = ''; om.tossDecision = ''; om.fixtureScorerHash = '';
         om.tnFx = null; om.liveId = null;
         if (typeof omMsg === 'function') omMsg('');
-        lmShowTakeover(null);
         var now = new Date();
         var vEl = $('omVenue'); if (vEl) vEl.value = '';
         var dEl = $('omDate'); if (dEl) dEl.value = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
@@ -34147,16 +34190,16 @@
            Scoring box appears on their device from that moment —
            the mid-match scorer change the owner asked for, moved
            off the scoring pad (the v297 pad editor is gone).
-         - DO SCORING takes the pad under the one-scorer-at-a-time
-           session (see matchSessions above): while one entitled
-           account is scoring, the others are blocked here and
-           their pad stays locked; leaving the pad (its 🔙) brings
-           the scorer back to THIS page, where SAVE hands the
-           session over. The Super Admin's SAVE releases even
-           another account's session — the takeover — after which
-           DO SCORING claims the session for the Super Admin and
-           the earlier scorers stay locked out until the Super
-           Admin hands back with SAVE.
+         - DO SCORING takes the pad under the match's scoring
+           session (see matchSessions above). Since v374 there is
+           no lock: if another entitled account is scoring right
+           now, DO SCORING asks for a Take Over confirmation —
+           for every account, the Super Admin included — and
+           confirming claims the session and opens the pad at
+           once; the displaced scorer's pad rests with the reason
+           showing and its own Take Over button. Leaving the pad
+           (its 🔙) brings the scorer back to THIS page, where
+           SAVE hands the session over.
          ============================================================ */
       var lmSliceCache = null; /* the slice the live page last rendered — drives the Scorer field's editability */
       var lmPadReturn = null;  /* the match DO SCORING took to the pad: the pad's 🔙 returns to this page for it */
@@ -34229,7 +34272,6 @@
         var sEl = $('omScorer');
         if (sEl){ sEl.value = ''; sEl.placeholder = slice.scorerEmailHash ? 'Designated scorer set — type a Gmail to replace it' : 'scorer@gmail.com'; }
         if (typeof omMsg === 'function') omMsg('');
-        lmShowTakeover(null);
         omApplyModeChrome();
         omRenderTeams(); omRenderFormatSummary();
         setView('openmatch');
@@ -34293,7 +34335,7 @@
           return { key: 'denied', cause: 'Cause: this device IS signed in' + (authUser ? ' as ' + (authDisplayName() || 'a Google account') : '')
             + ', but Firebase refused the matchSessions read/write'
             + (fbSessionError ? ' — the server said: “' + fbSessionError + '”' : '')
-            + '. The published database Rules do not allow the matchSessions node yet, so no device can read or claim a scoring session and the lock has nothing to check against. It clears on its own once the updated Rules (Firebase Setup) are published and the server answers this page.' };
+            + '. The published database Rules do not allow the matchSessions node yet, so this page cannot show who is scoring. Scoring itself is NOT blocked — DO SCORING still works. It clears on its own once the updated Rules (Firebase Setup) are published and the server answers this page.' };
         }
         if (fbSessionNeedsAuth || !authUser){
           if (authRestorePending){
@@ -34303,14 +34345,14 @@
           }
           return { key: 'needsauth', cause: 'Cause: no Google account is signed in on this device, and matchSessions can only be read by a signed-in account — the server refused the read for that reason'
             + (fbSessionError ? ' — the server said: “' + fbSessionError + '”' : '')
-            + '. Sign in with Google on this device and the lock starts working.' };
+            + '. Sign in with Google on this device and the who-is-scoring indicator starts working — scoring itself is not blocked.' };
         }
         var other = (typeof om !== 'undefined' && om.liveId) ? otherLiveSession(om.liveId) : null;
         if (other){
           var hb = (typeof other.at === 'number' && other.at) ? Math.max(0, Math.round((Date.now() - other.at) / 1000)) : null;
           return { key: 'held:' + other.uid, cause: 'Cause: a live scoring session for this match is held by ' + (other.name || 'another scorer')
             + (hb != null ? ' — last heartbeat ' + hb + 's ago' : '')
-            + '. Their app refreshes the claim every 25s while it is open; if it closes without SAVE, the claim counts as abandoned 90s after the last heartbeat and scoring opens here on its own.' };
+            + '. Their app refreshes the claim every 25s while it is open. You are not blocked: tap DO SCORING and confirm Take Over, and scoring moves to you — their pad then rests. If they close their app without SAVE, the claim counts as abandoned 90s after the last heartbeat.' };
         }
         return null;
       }
@@ -34338,12 +34380,11 @@
         var when = sl.status === 'inningsBreak' ? 'Innings break' : ('Innings ' + (sl.inningsNo || 1));
         if (sl.status === 'finished' && sl.awaitingFinish) when = 'Play over — awaiting Finish Match';
         var sess = matchSession(om.liveId);
-        var sessOther = otherLiveSession(om.liveId); /* v370: an abandoned claim (holder's app gone) shows as nobody scoring, not as a live lock */
-        try { if (!(sessOther && isSuperAdmin())) lmShowTakeover(null); } catch(e){}
+        var sessOther = otherLiveSession(om.liveId); /* v370: an abandoned claim (holder's app gone) shows as nobody scoring, not as a live session */
         var sTxt;
-        if (fbSessionDenied) sTxt = '⚠️ The one-scorer lock is off — it starts working once the updated database Rules (Firebase Setup) are published.';
-        else if (fbSessionNeedsAuth || !authUser) sTxt = '⚠️ The one-scorer lock is waiting for your Google sign-in on this device — sign in and the lock starts working.';
-        else if (sessOther) sTxt = '🔒 ' + (sessOther.name || 'Another scorer') + ' is scoring this match right now.';
+        if (fbSessionDenied) sTxt = '⚠️ The who-is-scoring indicator is off — it starts working once the updated database Rules (Firebase Setup) are published. Scoring itself is not blocked.';
+        else if (fbSessionNeedsAuth || !authUser) sTxt = '⚠️ The who-is-scoring indicator is waiting for your Google sign-in on this device.';
+        else if (sessOther) sTxt = '🔵 ' + (sessOther.name || 'Another scorer') + ' is scoring this match right now — tap DO SCORING and confirm Take Over to score it yourself.';
         else if (sess && sess.uid === currentUid()) sTxt = 'You are scoring this match — tap SAVE to hand scoring over.';
         else sTxt = 'Nobody is scoring this match right now.';
         /* v373: a lock warning state (lock off / waiting for
@@ -34418,12 +34459,11 @@
          scorer typed in the Scorer field is saved — the named
          account can score the match from that moment, and their
          Resume Scoring box appears on their own device; (2) the
-         scoring hand-over — the session holder's SAVE releases
-         their session so the match's other entitled account can
-         score, and the Super Admin's SAVE releases ANY holder's
-         session (the takeover: everything scored so far is
-         already saved on the server, so the match simply changes
-         hands), after which DO SCORING claims it for them. */
+         scoring hand-over — the session holder's own SAVE
+         releases their session so the match's other entitled
+         account can score. Taking over from a scorer who is live
+         never happens silently here (v374): it goes through DO
+         SCORING's Take Over confirmation. */
       function lmSave(){
         if (!om.liveId) return;
         var id = String(om.liveId);
@@ -34443,24 +34483,23 @@
           }
         }
         var sess = matchSession(id);
-        if (sess && sess.uid){
-          if (sess.uid === currentUid()){
-            releaseMatchSession(id);
-            notes.push('Scoring handed over — this match\'s other entitled account can score now.');
-          } else if (isSuperAdmin()){
-            releaseMatchSession(id);
-            notes.push('Scoring taken over from ' + (sess.name || 'the scorer') + ' — tap DO SCORING to score.');
-          }
+        if (sess && sess.uid && sess.uid === currentUid()){
+          releaseMatchSession(id);
+          notes.push('Scoring handed over — this match\'s other entitled account can score now.');
         }
-        lmShowTakeover(null);
         omMsg('✓ Saved.' + (notes.length ? ' ' + notes.join(' ') : ''));
         lmRenderLiveStatus();
       }
-      /* DO SCORING: claim the session and take the pad. While
-         another entitled account holds the session the tap is
-         refused with the reason on the page — for the Super
-         Admin too, whose way in is SAVE first (the takeover),
-         exactly as the owner specified. */
+      /* DO SCORING (v374): claim the session and take the pad.
+         There is no lock any more: if another entitled account is
+         scoring this match right now, the tap asks for a Take
+         Over confirmation — for every account, the Super Admin
+         included — and confirming claims the session and opens
+         the pad at once. Everything scored so far is already
+         saved on the server, so nothing is lost; the displaced
+         scorer's pad rests with the reason showing and its own
+         Take Over button (padTakeOver). Cancelling simply stays
+         on this page. */
       function lmDoScoring(){
         if (!om.liveId) return;
         var id = String(om.liveId);
@@ -34470,46 +34509,16 @@
         var sess = otherLiveSession(id);
         if (sess){
           var who = sess.name || 'Another scorer';
-          if (isSuperAdmin()){
-            /* The Super Admin's takeover, offered right here
-               (v325): the button below releases the holder's
-               session — everything scored so far is already saved
-               on the server, so nothing is lost — and then runs
-               DO SCORING's normal path, which claims the session
-               and opens the pad. SAVE-then-DO-SCORING stays as the
-               alternative, exactly as before. */
-            lmShowTakeover(id);
-            omMsg('🔒 ' + who + ' is scoring this match right now. As Super Admin you can take over below — or tap SAVE to take over first, then DO SCORING.');
-          }
-          else { lmShowTakeover(null); omMsg('🔒 ' + who + ' is scoring this match right now — scoring opens when they hand it over with SAVE.'); }
+          askVerify('Take over scoring?', who + ' is scoring this match right now. Take over scoring from ' + who + '? Everything scored so far is already saved — ' + who + '\'s pad will stop.', function(){ lmStartScoring(id); });
           return;
         }
-        lmShowTakeover(null);
-        omMsg('');
-        resumeMatch(id);
-        if (typeof currentViewName !== 'undefined' && currentViewName === 'scorer'){
-          lmPadReturn = id;
-          try { claimMatchSession(id); } catch(e){}
-        }
+        lmStartScoring(id);
       }
-      /* The Take over scoring button (v325): shown by DO SCORING
-         when another account holds the session and the visitor is
-         the Super Admin; hidden again whenever that stops being
-         true (the status render re-checks on every session or
-         slot change while the page is open). */
-      var lmTakeoverFor = null; /* the match the visible Take over button acts on */
-      function lmShowTakeover(id){
-        lmTakeoverFor = id ? String(id) : null;
-        var b = $('omTakeoverBtn'); if (b) b.hidden = !lmTakeoverFor;
-      }
-      function lmTakeOver(){
-        var id = lmTakeoverFor; if (!id) return;
-        if (!isSuperAdmin()){ lmShowTakeover(null); return; }
-        var found = livePageSlice(id);
-        if (!found){ omMsg('This match is no longer in progress.'); lmShowTakeover(null); return; }
-        var sess = matchSession(id);
-        if (sess && sess.uid && sess.uid !== currentUid()) releaseMatchSession(id);
-        lmShowTakeover(null);
+      /* The confirmed path into the pad: resume the match onto
+         this device and claim its session for this account. */
+      function lmStartScoring(id){
+        id = String(id);
+        if (!livePageSlice(id)){ omMsg('This match is no longer in progress.'); return; }
         omMsg('');
         resumeMatch(id);
         if (typeof currentViewName !== 'undefined' && currentViewName === 'scorer'){
