@@ -5370,7 +5370,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v377';
+      var APP_VERSION = 'v378';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6001,54 +6001,31 @@
          OBS overlay — the buttons looked alive while nothing
          synced (the v358 defect this fixes). */
       var COLD_KEYS = ['nicknames','players','playerIds','teamRegistry','teamLogos','singleFixtures','pausedMatches','lastFinishedSingle','tournamentsArchive','myTeams','tournament'];
-      /* The library keys the HOME pages render (v375): these —
-         and only these — attach with the connection, so opening
-         the app no longer downloads the whole library. The rest
-         (the player registries, the parked matches) attach the
-         first time a surface that needs them opens — see
-         fbEnsureLibrary and setView — and stay attached after
-         that, so the on-device backup keeps tracking them. */
-      var LIB_HOME_KEYS = ['tournament','lastFinishedSingle','singleFixtures','teamLogos','teamRegistry','myTeams','tournamentsArchive'];
       var fbLibRef = null;      /* the liveLibrary node */
       var fbHotState = null;    /* the last liveMatch payload Firebase is known to hold (hot-only, or a legacy whole state) */
       var fbColdState = null;   /* the last liveLibrary payload Firebase is known to hold */
       var fbColdSeen = false;   /* the library listener has answered (data or null) at least once */
-      var fbColdDelivered = {}; /* library keys actually delivered this connection (v375 staged sync) */
-      var fbColdFullSync = false; /* every library key has been delivered at least once this connection (v375) */
-      var fbEnsureLibrary = null; /* set by initFirebaseWithConfig: attach the on-demand library keys (v375) */
       var fbLibDenied = false;  /* library access rejected — legacy whole-state sync is in force */
       var fbColdHash = '';      /* content signature of the library this device last pushed or confirmed */
       var fbColdLocalAt = 0;    /* when this device last changed the library content locally */
       var fbFirstSnapDone = false; /* the first liveMatch snapshot already ran the first-read logic */
       var fbLastSnapAt = 0;     /* last time any Firebase listener delivered data (see refreshFromFirebaseNow) */
-      /* ---------- download tally + lighter listeners (v375) ----------
+      /* ---------- download tally (v375, kept in v378) ----------
          WHY: November's downloads passed 16 GB against a 5.44 MB
          database — the same small data re-downloaded over and over.
          The Firebase Console cannot say WHICH node pulls how much,
-         so the app now measures it itself: every listener delivery
-         is counted per node (JSON size, an approximation of the
-         wire bytes) and the running total for this session is
-         shown in the Firebase Setup panel (see renderDataUse).
-         The same build narrows WHAT travels:
-         - liveMatches is heard per match (child events), so one
-           match's ball downloads that match's slot only — never
-           every live match at once.
-         - liveLibrary is heard per key, and in two stages: the
-           keys the Home pages render attach with the connection,
-           the rest attach when a surface that needs them first
-           opens. A library change then downloads only the key
-           that changed — the logos, the banner-carrying
-           tournament book and the registries each travel on their
-           own, only when THEY change — and opening the app no
-           longer downloads the whole library at all. What has
-           not been downloaded yet keeps its on-device cached
-           value, which the listeners keep current once attached.
-         - matchHistory syncs only the most recent entries up
-           front (HIST_SYNC_LIMIT); opening the History view loads
-           the full book once, on demand (loadFullHistory), and
-           opening one older match fetches just that entry.
-         Scoring, Take Over and the viewer surfaces are untouched:
-         the same data arrives, in smaller pieces. */
+         so the app measures it itself: every listener delivery is
+         counted per node (JSON size, an approximation of the wire
+         bytes) and the running total for this session is shown in
+         the Firebase Setup panel (see renderDataUse). The tally
+         only measures — it changes nothing about what travels.
+         (v375 also narrowed WHAT travels — staged library keys,
+         per-match live listeners, recent-only history — and v378
+         undid that narrowing: the staged sync stranded local
+         library writes behind a full-sync gate, so a player added
+         on the pad never reached the server. The sync is back to
+         the whole-node, full-from-connect behaviour; only the
+         tally stays.) */
       var fbDataUse = {};       /* node name -> { bytes, hits } downloaded this session */
       var fbDataUseRenderAt = 0, fbDataUseTimer = null;
       function noteDownload(node, val){
@@ -6082,10 +6059,7 @@
         });
         el.textContent = total ? ('Data downloaded from Firebase this session (approx.): ' + fmtDataBytes(total) + (lines.length ? '\n' + lines.join('\n') : '')) : '';
       }
-      var HIST_SYNC_LIMIT = 30; /* history entries synced up front (v375); the full book loads on demand */
-      var fbHistQuery = null;   /* the query the history child listeners hang on (limited until the full book is asked for) */
-      var histFullSync = false; /* the unlimited history listeners are attached */
-      var fbLoadFullHistory = null; /* set by initFirebaseWithConfig: re-attach history without the limit */
+      var fbHistQuery = null;   /* the reference the history child listeners hang on (the full book, from connect) */
       /* ---------- concurrent live matches (v297): one slot per match ----------
          WHY: until now the server held ONE live match (the
          liveMatch node), so a second match could not be scored
@@ -6487,14 +6461,13 @@
         Object.keys(fbLiveMap).forEach(function(k){ var sl = fbLiveMap[k]; if (sl) parts.push(k + ':' + (sl.updatedAt || 0)); });
         fbLiveSig = parts.sort().join('|');
       }
-      /* One pass over the live-slots map after it changed (v375):
-         the follow-up the old whole-node liveMatches listener ran
-         on every snapshot — rebuild the confirmed state from the
+      /* One pass over the live-slots map after it changed: the
+         follow-up the whole-node liveMatches listener runs on
+         every snapshot — rebuild the confirmed state from the
          slots, re-render the surfaces that list every live match,
-         and follow an open Open Match page. The per-match child
-         listeners in initFirebaseWithConfig keep fbLiveMap current
-         and call this, so a ball in one match now runs this pass
-         with only that match's slot downloaded. */
+         and follow an open Open Match page. The listener in
+         initFirebaseWithConfig keeps fbLiveMap current and calls
+         this on every delivery. */
       function onLiveMapChanged(){
         var sigParts = [];
         Object.keys(fbLiveMap).forEach(function(k){ var sl = fbLiveMap[k]; if (sl) sigParts.push(k + ':' + (sl.updatedAt || 0)); });
@@ -6834,33 +6807,22 @@
            above still tracks the server's library throughout —
            viewers never see the unconfirmed copy. */
         if (!fbReady && fbLocalDirty){ refreshConfirmedState(); return; }
-        /* Staged sync (v375): the payload is complete only once
-           every key has been delivered at least once this
-           connection; the content signature is trusted (and the
-           full-sync mark set) only then — a partial payload's
-           signature must never stand in for the whole library. */
-        var libComplete = COLD_KEYS.every(function(k){ return fbColdDelivered[k]; });
-        if (libComplete) fbColdFullSync = true;
         var h = coldHashOf(incoming);
         /* The echo comparison uses the folded state (v233): while a
            tournament is being viewed, S itself holds the viewed
            copy as its tournament, so comparing against raw S would
            never recognise this device's own library writes. */
-        if (h === coldHashOf(coldPartOf(tnFoldedState()))){ if (libComplete) fbColdHash = h; refreshConfirmedState(); return; }
+        if (h === coldHashOf(coldPartOf(tnFoldedState()))){ fbColdHash = h; refreshConfirmedState(); return; }
         /* A library change made on THIS device that has not landed
            yet is newer than anything the server can echo back — an
            older library snapshot must not roll it back. */
         var libAt = (payload && typeof payload.libAt === 'number') ? payload.libAt : 0;
         if (fbColdLocalAt && libAt && libAt < fbColdLocalAt) return;
-        if (libComplete) fbColdHash = h;
+        fbColdHash = h;
         var defs = freshState();
-        /* Staged sync (v375): a key not yet delivered this
-           connection keeps this device's cached value — only a
-           delivered key may replace it, or clear it (delivered
-           with no value = genuinely absent on the server). */
         COLD_KEYS.forEach(function(k){
           if (incoming[k] !== undefined) S[k] = deep(incoming[k]);
-          else if (fbColdDelivered[k]) S[k] = defs[k];
+          else S[k] = defs[k];
         });
         try { cleanGhostPlayers(); } catch(e){}
         try { normalizeStateShape(); } catch(e){}
@@ -6884,15 +6846,6 @@
          commit retries the library write on its own. */
       function pushLibraryIfChanged(){
         if (!fbLibRef || fbLibDenied) return Promise.resolve(false);
-        /* Staged sync (v375): until every library key has been
-           delivered once this connection, a push could overwrite
-           a not-yet-downloaded key with this device's older cached
-           copy — so the library write waits for the full sync.
-           Every surface that edits the library attaches the
-           remaining keys first (fbEnsureLibrary, from setView),
-           so an edit is never blocked by this; the hot push that
-           follows this promise in pushToFirebase is unaffected. */
-        if (!fbColdFullSync) return Promise.resolve(false);
         /* The library is written from the folded state (v233):
            while a tournament is being viewed, S.tournament is the
            viewed copy, and the library must always carry the REAL
@@ -19260,14 +19213,13 @@
         }
         var p = null, ownTeam = '';
         /* v377: on a cold launch the registry may not have
-           attached yet (it is an on-demand library key, v375), so
-           playerByEmail alone found nobody and this card sat on
-           bare dashes with the Google photo. The signed-in
-           account's OWN player, fetched on its own at sign-in
-           (fetchOwnProfile / ownProfileFor — resolved by
-           authUser.email, whoever is signed in), now resolves
-           the card from the first load; once the full registry
-           attaches it is the copy that answers, as before. */
+           synced yet, so playerByEmail alone found nobody and
+           this card sat on bare dashes with the Google photo.
+           The signed-in account's OWN player, fetched on its own
+           at sign-in (fetchOwnProfile / ownProfileFor — resolved
+           by authUser.email, whoever is signed in), resolves the
+           card from the first load; once the full registry has
+           synced it is the copy that answers, as before. */
         try { var own = ownProfileFor(authUser.email); if (own){ p = own.player; ownTeam = own.team || ''; } } catch(e){}
         var pid = p ? (p.id || '') : '', name = p ? (p.name || '') : '', team = ownTeam;
         /* No display-name matching (v278): this card is the
@@ -20479,8 +20431,7 @@
         if (fbLibRef){ try{ fbLibRef.off(); }catch(e){} fbLibRef = null; }
         if (fbHistRef){ try{ fbHistRef.off(); }catch(e){} fbHistRef = null; }
         if (fbHistQuery){ try{ fbHistQuery.off(); }catch(e){} fbHistQuery = null; }
-        histFullSync = false; fbLoadFullHistory = null; fbEnsureLibrary = null;
-        fbColdDelivered = {}; fbColdFullSync = false; fbDataUse = {};
+        fbDataUse = {};
         if (fbDelRef){ try{ fbDelRef.off(); }catch(e){} fbDelRef = null; }
         if (fbConnRef){ try{ fbConnRef.off(); }catch(e){} fbConnRef = null; }
         if (fbApp) { try{ fbApp.delete(); }catch(e){} fbApp = null; }
@@ -20558,56 +20509,26 @@
         try {
           fbLibRef = fbApp.database().ref('liveLibrary');
           var myLibRef = fbLibRef;
-          /* Staged per-key listeners (v375): each library key is
-             heard on its own and assembled on this device, so a
-             change downloads only the key that changed — the team
-             logos and the banner-carrying tournament book no
-             longer travel with every small library edit. And the
-             keys attach in two stages: the ones the HOME pages
-             render (LIB_HOME_KEYS) attach with the connection, so
-             opening the app downloads just the home content; the
-             rest attach the first time a surface that needs them
-             opens (fbEnsureLibrary, called from setView), and
-             stay attached from then on, so the on-device backup
-             keeps tracking them and a later tap finds them fresh.
-             The assembled payload feeds applyColdFromRemote
-             exactly as the old whole-node snapshot did; keys not
-             yet delivered keep this device's cached values there
-             (see the delivery guard in applyColdFromRemote). */
-          var libAssembled = {};    /* liveLibrary assembled from its per-key deliveries */
-          var libAttached = {};     /* key -> true once its listener is attached */
-          var libApplyTimer = null;
-          var applyLibAssembled = function(){
-            libApplyTimer = null;
+          /* The whole library node is heard on one listener from
+             the moment the connection opens (the pre-v375 sync):
+             every key — the registries, logos, tournament book and
+             parked matches — is on this device before any surface
+             can edit the library, so a local library write always
+             pushes from the server's true content, never from a
+             partial copy still waiting on staged keys. Each
+             snapshot feeds applyColdFromRemote whole, exactly as
+             the payload arrives. */
+          myLibRef.on('value', function(snap){
             if (fbLibRef !== myLibRef) return;
+            noteDownload('liveLibrary', snap.val());
             fbColdSeen = true;
             fbLastSnapAt = Date.now();
-            applyColdFromRemote(libAssembled);
-          };
-          var scheduleLibApply = function(){ if (!libApplyTimer) libApplyTimer = setTimeout(applyLibAssembled, 60); };
-          var libErr = function(err){
+            applyColdFromRemote(snap.val());
+          }, function(err){
             if (fbLibRef !== myLibRef) return;
             fbColdSeen = false; fbColdState = null;
             fbLibDenied = true;
-          };
-          var attachLibKey = function(key){
-            if (libAttached[key]) return;
-            libAttached[key] = true;
-            myLibRef.child(key).on('value', function(snap){
-              if (fbLibRef !== myLibRef) return;
-              noteDownload('liveLibrary', snap.val());
-              fbColdDelivered[key] = true;
-              var v = snap.val();
-              if (v === null) delete libAssembled[key]; else libAssembled[key] = v;
-              scheduleLibApply();
-            }, libErr);
-          };
-          LIB_HOME_KEYS.forEach(attachLibKey);
-          attachLibKey('libAt'); /* the library write stamp — applyColdFromRemote's stale-snapshot guard reads it */
-          fbEnsureLibrary = function(){
-            if (fbLibRef !== myLibRef) return;
-            COLD_KEYS.forEach(attachLibKey);
-          };
+          });
           /* v377: the sign-in may have landed before this
              connection existed — run the own-profile fetch now
              that the library reference is here (it no-ops when
@@ -20627,36 +20548,25 @@
         try {
           fbLiveRef = fbApp.database().ref('liveMatches');
           var myLiveRef = fbLiveRef;
-          /* Per-match listeners (v375): the slots are heard one
-             match at a time, so a ball downloads ONLY the slot of
-             the match it was scored in — the old whole-node
-             listener re-downloaded every live match on every ball
-             of any of them. fbLiveMap is maintained entry by
-             entry and onLiveMapChanged runs the same follow-up
-             the whole-node snapshot used to run. */
-          var liveChildErr = function(err){
+          /* The whole liveMatches node is heard on one listener
+             (the pre-v375 sync): every snapshot replaces fbLiveMap
+             wholesale, so a slot another device retired can never
+             linger in this device's map, and onLiveMapChanged runs
+             the same follow-up on each delivery. */
+          myLiveRef.on('value', function(snap){
+            if (fbLiveRef !== myLiveRef) return;
+            fbServerSeen = true;
+            fbLastSnapAt = Date.now();
+            var v = snap.val();
+            noteDownload('liveMatches', v);
+            var map = {};
+            if (v && typeof v === 'object'){ Object.keys(v).forEach(function(k){ if (v[k] && typeof v[k] === 'object') map[String(k)] = deep(v[k]); }); }
+            fbLiveMap = map;
+            onLiveMapChanged();
+          }, function(err){
             if (fbLiveRef !== myLiveRef) return;
             fbMultiDenied = true;
-          };
-          var liveChild = function(snap){
-            if (fbLiveRef !== myLiveRef) return;
-            fbServerSeen = true;
-            fbLastSnapAt = Date.now();
-            noteDownload('liveMatches', snap.val());
-            var v = snap.val();
-            if (v && typeof v === 'object') fbLiveMap[String(snap.key)] = deep(v);
-            else delete fbLiveMap[String(snap.key)];
-            onLiveMapChanged();
-          };
-          myLiveRef.on('child_added', liveChild, liveChildErr);
-          myLiveRef.on('child_changed', liveChild, liveChildErr);
-          myLiveRef.on('child_removed', function(snap){
-            if (fbLiveRef !== myLiveRef) return;
-            fbServerSeen = true;
-            fbLastSnapAt = Date.now();
-            delete fbLiveMap[String(snap.key)];
-            onLiveMapChanged();
-          }, liveChildErr);
+          });
         } catch(e){ fbLiveRef = null; fbMultiDenied = true; }
         /* The scoring sessions (v298): matchSessions/<matchId>
            names the ONE account scoring each match right now.
@@ -20698,7 +20608,7 @@
           try { flushHistoryPending(); flushHistoryDeletes(); } catch(e){}
         }
         secondaryTimer = setTimeout(attachSecondaryListeners, 2500);
-        function attachHistoryListeners(full){
+        function attachHistoryListeners(){
         histSyncedOnce = false;
         fbHistRef = myAppForSecondary.database().ref('matchHistory');
         var myHistRef = fbHistRef;
@@ -20713,18 +20623,13 @@
            and one shallow key-only read at connect (a few bytes per
            match — see reconcileHistoryKeys) covers deletes that
            happened while this device was away. */
-        /* Recent-only sync (v375): up front, the listeners hang on
-           a query limited to the most recent HIST_SYNC_LIMIT
-           entries (history keys are match timestamps, so the last
-           keys ARE the latest matches) — opening the app no longer
-           downloads the whole record book. The full book loads
-           once, on demand, when the History view opens
-           (loadFullHistory below, called from setView), and stays
-           live after that; opening one older match from anywhere
-           else fetches just that entry (see openHistoryMatch).
-           fbHistRef itself stays the plain node reference — every
-           write and one-off read keeps using it unchanged. */
-        var myQuery = full ? myHistRef : myHistRef.orderByKey().limitToLast(HIST_SYNC_LIMIT);
+        /* The full record book syncs from connect (the pre-v375
+           behaviour): the listeners hang on the plain node
+           reference, so every entry is live from the first pass —
+           no limited window, no on-demand full load. fbHistRef is
+           that same reference; every write and one-off read keeps
+           using it unchanged. */
+        var myQuery = myHistRef;
         fbHistQuery = myQuery;
         var histErr = function(err){
           if (fbHistQuery !== myQuery) return;
@@ -20740,18 +20645,6 @@
            forever — the entries themselves still arrive per child. */
         setTimeout(function(){ if (fbHistQuery === myQuery && !histSyncedOnce){ histSyncedOnce = true; try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} } }, 8000);
         }
-        /* Load the FULL record book (v375): swap the limited
-           history query for unlimited listeners on the same node.
-           Runs once per connection — the History view opening is
-           the trigger — after which every entry is live exactly
-           as before this build. */
-        function loadFullHistory(){
-          if (histFullSync || !fbHistRef) return;
-          histFullSync = true;
-          if (fbHistQuery){ try { fbHistQuery.off(); } catch(e){} fbHistQuery = null; }
-          attachHistoryListeners(true);
-        }
-        fbLoadFullHistory = loadFullHistory;
         function attachDeletedListener(){
         /* Delete tombstones live at their own path, matchHistoryDeleted —
            read by everyone, written only by the scorer's side. A
@@ -20926,8 +20819,6 @@
         fbHotState = null; fbColdState = null; fbColdSeen = false;
         if (fbHistRef){ try{ fbHistRef.off(); }catch(e){} fbHistRef = null; }
         if (fbHistQuery){ try{ fbHistQuery.off(); }catch(e){} fbHistQuery = null; }
-        histFullSync = false; fbLoadFullHistory = null; fbEnsureLibrary = null;
-        fbColdDelivered = {}; fbColdFullSync = false;
         if (fbDelRef){ try{ fbDelRef.off(); }catch(e){} fbDelRef = null; }
         if (fbConnRef){ try{ fbConnRef.off(); }catch(e){} fbConnRef = null; }
         histSyncedOnce = false;
@@ -22048,14 +21939,14 @@
         return null;
       }
       /* ---------- v377: the signed-in account's OWN profile, fetched on its own ----------
-         WHY: the player registry ('players' / 'playerIds') is an
-         on-demand library key (v375) — it does not attach with
-         the connection, so on a cold launch the Home Profile card
-         could not resolve the signed-in account's player at all:
-         playerByEmail searched an empty registry, the card fell
-         back to bare dashes (—, —, —) and the account's Google
-         photo, and only a trip to an inner page (which attaches
-         the registry) made the real photo and figures appear.
+         WHY: on a cold launch the player registry ('players' /
+         'playerIds') may not have synced yet, so the Home
+         Profile card could not resolve the signed-in account's
+         player at all: playerByEmail searched an empty registry,
+         the card fell back to bare dashes (—, —, —) and the
+         account's Google photo, and only a trip to an inner page
+         (by which time the registry had landed) made the real
+         photo and figures appear.
          NOW: the moment an account is known to be signed in, the
          app makes ONE targeted read of the two registry keys and
          keeps aside ONLY the player whose profile Email is this
@@ -22066,10 +21957,9 @@
          History through the card's own fresh aggregatePlayers
          computation — this fetch supplies only the identity
          (Player ID, name, team, photo) those figures hang on.
-         The full registry still attaches only when a surface
-         needs it, exactly as v375 arranged, and once it has, the
-         registry copy wins (ownProfileFor checks it first) and
-         the fetch is never repeated for that account. */
+         Once the synced registry holds the player, its copy wins
+         (ownProfileFor checks it first) and the fetch is never
+         repeated for that account. */
       var ownProfileFetch = null;   /* { email, player, team } — the signed-in account's own player, fetched on its own */
       var ownProfileFetchFor = '';  /* the email the in-flight / completed fetch belongs to */
       function ownProfileFor(email){
@@ -22295,7 +22185,6 @@
          ============================================================ */
       var LS_HIST_KEY = 'live-cricket-score-history-v1';
       var HIST = {};            /* matchId (string) -> archived match entry */
-      var histOpenFetch = {};   /* matchId -> true: a one-entry fetch for an older match is in flight (v375) */
       var histDeleted = {};     /* matchId -> true: deleted here, remote delete not yet confirmed */
       var histConfirmed = {};   /* matchId -> true: known to be stored in Firebase */
       /* matchId -> true: PERMANENT tombstones, mirrored in Firebase at
@@ -22979,18 +22868,26 @@
             handleLiveSync();
           }).catch(function(){ fbRefreshInFlight = false; });
         }
-        /* The live slots are NOT re-read here (v375): the per-match
-           listeners re-sync themselves whenever the socket returns,
-           and a whole-node re-read after every long silence was one
-           of the quiet download drains this build removes. */
+        /* After a long silence the live slots are re-read whole
+           (the pre-v375 safety net): the snapshot replaces
+           fbLiveMap and runs the usual follow-up pass. */
+        if (!fresh && fbLiveRef){
+          fbLiveRef.once('value').then(function(snap){
+            var v = snap.val();
+            noteDownload('liveMatches', v);
+            var map = {};
+            if (v && typeof v === 'object'){ Object.keys(v).forEach(function(k){ if (v[k] && typeof v[k] === 'object') map[String(k)] = deep(v[k]); }); }
+            fbLiveMap = map;
+            onLiveMapChanged();
+          }).catch(function(){});
+        }
         if (!fresh && fbHistRef){
-          /* History is NOT re-read in full either (v375): the
-             shallow key reconciliation answers the one question a
-             return visit needs — what was deleted while away — for
-             a few bytes per match, and the per-entry listeners
-             deliver everything else. (The manual retryHistorySync
-             keeps its full re-read; it runs only when asked.) */
+          /* History is re-read in full too (the pre-v375 safety
+             net): the authoritative merge settles anything the
+             per-entry listeners missed while this device was away,
+             and the shallow key reconciliation runs alongside it. */
           histFbError = '';
+          fbHistRef.once('value').then(function(snap){ noteDownload('matchHistory', snap.val()); mergeRemoteHistory(snap.val()); }).catch(function(){});
           reconcileHistoryKeys();
           flushHistoryPending();
           flushHistoryDeletes();
@@ -25623,22 +25520,7 @@
         matchView = null;
         if (id.indexOf('live:') === 0){ closePlayerProfile(); archiveView = null; setView('scoreboard'); return; }
         var e = HIST[id];
-        if (!e){
-          /* Recent-only history sync (v375): an older entry may
-             simply not be downloaded yet — fetch just that one
-             entry and open it when it lands, instead of the tap
-             going nowhere. A tombstoned or unknown id fetches
-             nothing and stays unopened, exactly as before. */
-          if (fbHistRef && !isHistGone(id) && !histOpenFetch[id]){
-            histOpenFetch[id] = 1;
-            fbHistRef.child(id).once('value').then(function(snap){
-              delete histOpenFetch[id];
-              var v = snap.val();
-              if (v){ noteDownload('matchHistory', v); histChildUpsert(id, v); openHistoryMatch(id); }
-            }).catch(function(){ delete histOpenFetch[id]; });
-          }
-          return;
-        }
+        if (!e) return;
         closePlayerProfile();
         closeHistoryMatch();
         var ret = (currentViewName && currentViewName !== 'scoreboard') ? currentViewName : (archiveView ? archiveView.returnView : 'history');
@@ -35853,14 +35735,7 @@
         document.querySelectorAll('.view').forEach(function(el){ el.classList.remove('show'); });
         var target = $('view-'+v);
         if (target) target.classList.add('show');
-        if (v==='history'){ try { syncHistBackLabel(); } catch(e){} try { setHistTab('home'); } catch(e){} try { renderHistory(); } catch(e){} try { if (fbLoadFullHistory) fbLoadFullHistory(); } catch(e){} }
-        /* Leaving the home pages for any working surface attaches
-           the on-demand library keys (v375): the player registries
-           and parked matches download then — when they are first
-           needed — and stay live for the rest of the session. The
-           overlay never asks: it renders from the live slot and
-           the home-stage library alone. */
-        if (v !== 'home' && v !== 'live' && v !== 'console' && v !== 'overlay'){ try { if (fbEnsureLibrary) fbEnsureLibrary(); } catch(e){} }
+        if (v==='history'){ try { syncHistBackLabel(); } catch(e){} try { setHistTab('home'); } catch(e){} try { renderHistory(); } catch(e){} }
         if (v==='admins'){ try { renderSuperAdminCard(); } catch(e){} }
         if (v==='adminlist'){ try { renderAdminList(); } catch(e){} }
         if (v==='admindetail'){ try { renderAdminDetail(); } catch(e){} }
