@@ -5370,7 +5370,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v376';
+      var APP_VERSION = 'v377';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -19258,9 +19258,18 @@
             + (homeSignInError && homeSignInRetry ? '<button type="button" class="hm-pf-retry" onclick="event.stopPropagation();signInWithGoogle()">Retry</button>' : '')
             + '</span></div></div>';
         }
-        var p = null;
-        try { p = playerByEmail(authUser.email); } catch(e){}
-        var pid = p ? (p.id || '') : '', name = p ? (p.name || '') : '', team = '';
+        var p = null, ownTeam = '';
+        /* v377: on a cold launch the registry may not have
+           attached yet (it is an on-demand library key, v375), so
+           playerByEmail alone found nobody and this card sat on
+           bare dashes with the Google photo. The signed-in
+           account's OWN player, fetched on its own at sign-in
+           (fetchOwnProfile / ownProfileFor — resolved by
+           authUser.email, whoever is signed in), now resolves
+           the card from the first load; once the full registry
+           attaches it is the copy that answers, as before. */
+        try { var own = ownProfileFor(authUser.email); if (own){ p = own.player; ownTeam = own.team || ''; } } catch(e){}
+        var pid = p ? (p.id || '') : '', name = p ? (p.name || '') : '', team = ownTeam;
         /* No display-name matching (v278): this card is the
            signed-in account's OWN profile or no player's at all.
            Resolving a registry player by the Google display name
@@ -19298,7 +19307,7 @@
         homeProfileTarget = pid ? { team: team, name: name || authDisplayName(), pid: pid } : null;
         var prof = null;
         try { prof = pid ? profileDataFor(team, name, pid) : null; } catch(e){}
-        var photo = (prof && prof.photo) || authUser.photoURL || '';
+        var photo = (prof && prof.photo) || (p && p.photo) || authUser.photoURL || '';
         var dispName = name || authDisplayName();
         var face = photo
           ? '<img src="' + esc(photo) + '" alt="" referrerpolicy="no-referrer" />'
@@ -20525,6 +20534,10 @@
                unchanged — so flush pending history on the
                connection signal itself, not only on snapshots. */
             if (snap && snap.val() === true){ try { flushHistoryPending(); flushHistoryDeletes(); scheduleHistoryRetry(); } catch(e){} }
+            /* v377: a (re)connect also retries the own-profile
+               fetch — it unlatches itself when its first read
+               never landed, so this is the retry's trigger. */
+            if (snap && snap.val() === true){ try { fetchOwnProfile(); } catch(e){} }
             /* (v371) The socket is (back) up: an onDisconnect
                release armed before a drop has fired already, so
                re-arm it for the claim this device still holds —
@@ -20595,6 +20608,11 @@
             if (fbLibRef !== myLibRef) return;
             COLD_KEYS.forEach(attachLibKey);
           };
+          /* v377: the sign-in may have landed before this
+             connection existed — run the own-profile fetch now
+             that the library reference is here (it no-ops when
+             nobody is signed in, or the profile is already in). */
+          try { fetchOwnProfile(); } catch(e){}
         } catch(e){ fbLibRef = null; }
         /* The per-match live slots (v297): liveMatches/<matchId>
            holds one hot slice per match being scored right now, so
@@ -21011,6 +21029,12 @@
             if (authUser){
               try { maybeFillAdminName(); } catch(e){}
               try { maybeClaimOwnership(); } catch(e){}
+              /* v377: an account is known now — fetch its OWN
+                 player profile on its own, so the Home Profile
+                 card shows that player's photo and figures from
+                 the first load instead of waiting for the full
+                 registry to attach (fetchOwnProfile). */
+              try { fetchOwnProfile(); } catch(e){}
               /* The scoring-session read needs a signed-in account:
                  a listener refused while signed out is retried now
                  that there is one (v298). */
@@ -22023,14 +22047,84 @@
         }
         return null;
       }
+      /* ---------- v377: the signed-in account's OWN profile, fetched on its own ----------
+         WHY: the player registry ('players' / 'playerIds') is an
+         on-demand library key (v375) — it does not attach with
+         the connection, so on a cold launch the Home Profile card
+         could not resolve the signed-in account's player at all:
+         playerByEmail searched an empty registry, the card fell
+         back to bare dashes (—, —, —) and the account's Google
+         photo, and only a trip to an inner page (which attaches
+         the registry) made the real photo and figures appear.
+         NOW: the moment an account is known to be signed in, the
+         app makes ONE targeted read of the two registry keys and
+         keeps aside ONLY the player whose profile Email is this
+         account's Gmail — resolved from authUser.email, whoever
+         is signed in; no account is named anywhere in this path.
+         That one record (with its team mapping) is all the Home
+         card needs: the figures themselves still come from
+         History through the card's own fresh aggregatePlayers
+         computation — this fetch supplies only the identity
+         (Player ID, name, team, photo) those figures hang on.
+         The full registry still attaches only when a surface
+         needs it, exactly as v375 arranged, and once it has, the
+         registry copy wins (ownProfileFor checks it first) and
+         the fetch is never repeated for that account. */
+      var ownProfileFetch = null;   /* { email, player, team } — the signed-in account's own player, fetched on its own */
+      var ownProfileFetchFor = '';  /* the email the in-flight / completed fetch belongs to */
+      function ownProfileFor(email){
+        var em = normEmail(email);
+        if (!em) return null;
+        try { var p = playerByEmail(em); if (p) return { player: p, team: null }; } catch(e){}
+        if (ownProfileFetch && ownProfileFetch.email === em) return { player: ownProfileFetch.player, team: ownProfileFetch.team };
+        return null;
+      }
+      function fetchOwnProfile(){
+        var em = (authUser && authUser.email) ? normEmail(authUser.email) : '';
+        if (!em || !fbLibRef || fbLibDenied) return;
+        if (ownProfileFetchFor === em) return;
+        try { if (playerByEmail(em)){ ownProfileFetchFor = em; return; } } catch(e){}
+        ownProfileFetchFor = em;
+        var myRef = fbLibRef;
+        var gotPlayers, gotIds, settled = false;
+        function asArray(v){
+          if (Array.isArray(v)) return v;
+          if (v && typeof v === 'object') return Object.keys(v).sort().map(function(k){ return v[k]; });
+          return [];
+        }
+        function settle(){
+          if (settled || gotPlayers === undefined || gotIds === undefined) return;
+          settled = true;
+          if (!authUser || normEmail(authUser.email) !== em) return;   /* the account changed while the read was out */
+          if (fbLibRef !== myRef) return;                              /* the connection was rebuilt meanwhile — its own trigger refetches */
+          if (gotPlayers == null && gotIds == null){ ownProfileFetchFor = ''; return; }   /* nothing came back at all (offline / refused): unlatch so a reconnect retries */
+          var player = null;
+          asArray(gotPlayers).forEach(function(p){ if (!player && p && normEmail(p.email) === em) player = p; });
+          if (!player){ ownProfileFetch = null; return; }   /* no profile carries this Gmail — the card's dashes are then the true answer */
+          var team = '', ids = asArray(gotIds);
+          for (var i = 0; i < ids.length; i++){ var m = ids[i]; if (m && m.id === player.id){ team = m.t || ''; if ((m.n || '') === player.name) break; } }
+          ownProfileFetch = { email: em, player: player, team: team };
+          try { renderLiveHome(); } catch(e){}
+        }
+        try {
+          myRef.child('players').once('value', function(snap){ noteDownload('liveLibrary', snap.val()); gotPlayers = snap.val(); settle(); }, function(){ gotPlayers = null; settle(); });
+        } catch(e){ gotPlayers = null; }
+        try {
+          myRef.child('playerIds').once('value', function(snap){ noteDownload('liveLibrary', snap.val()); gotIds = snap.val(); settle(); }, function(){ gotIds = null; settle(); });
+        } catch(e){ gotIds = null; }
+        settle();
+      }
       function openMyProfile(){
         if (!authUser){ openSignIn(); return; }
-        var p = playerByEmail(authUser.email);
+        try { fetchOwnProfile(); } catch(e){}
+        var own = null;
+        try { own = ownProfileFor(authUser.email); } catch(e){}
+        var p = own ? own.player : null;
         if (!p){
           toast('No player profile is linked to ' + (authUser.email || 'this account') + ' yet — the admin can add this email from Edit Profile on your player profile.');
           return;
         }
-        var team = '';
+        var team = (own && own.team) || '';
         ensurePlayerArrays();
         for (var i = 0; i < S.playerIds.length; i++){
           var m = S.playerIds[i];
