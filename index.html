@@ -496,6 +496,28 @@
       body.ov-clean main{padding-left:0;padding-right:0}
       body.overlay-only main{padding-left:0;padding-right:0}
       body.overlay-only .overlay-stage{background:transparent;border:none;border-radius:0;padding:0;min-height:0}
+      /* Bottom-anchored broadcast surface (v368): a live
+         score bug never sits at the top of the picture, so
+         on the overlay page the whole stack hangs from the
+         BOTTOM of the screen. The page becomes one
+         viewport-tall column (body → main → view → stage)
+         and the stage's flex-end alignment rests the bar on
+         the bottom edge as a lower-third; inside the scaled
+         canvas the bar is ordered LAST, so the scorecard /
+         big-screen panel — and the Fall of Wickets strip —
+         sit directly ABOVE it, their gap moving from
+         margin-top to margin-bottom to match. Scoped to
+         body.overlay-only: the in-app preview stage, the
+         viewer and the scorer pad are untouched. */
+      body.overlay-only{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+      body.overlay-only main{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;padding-top:0;padding-bottom:0}
+      body.overlay-only #view-overlay.show{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+      body.overlay-only .overlay-stage{flex:1 1 auto}
+      body.overlay-only .lowerthird{display:flex;flex-direction:column}
+      body.overlay-only .lowerthird .ov-fowstrip{order:1}
+      body.overlay-only .lowerthird .ov-card,body.overlay-only .lowerthird .ov-gfx,body.overlay-only .lowerthird .ov-squad{order:2;margin:0 0 14px}
+      body.overlay-only .lowerthird .ov-tgt{order:2;margin:0 auto 14px}
+      body.overlay-only .lowerthird .ov-bar{order:3}
       /* No control of any kind sits on the overlay page (v361):
          it is the viewers' PRISM surface, so the scoreboard is
          the only thing on it — every overlay command lives in
@@ -856,6 +878,13 @@
       .ov-cmd-sec .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
       .mc-ovcmd .ov-cmd-sec{border-color:rgba(255,255,255,.28)}
       .mc-ovcmd .ov-cmd-sec .hd{color:#fff}
+      /* The per-match overlay link row (v367): this match's own
+         PRISM / OBS address, pinned to its matchId, so each
+         match's broadcast source shows that match and no other. */
+      .mc-ovcmd .ov-link-row{margin-top:14px;border-top:1px solid rgba(255,255,255,.22);padding-top:12px}
+      .mc-ovcmd .ov-link-row .lab{font-size:13.5px;font-weight:700;color:#cfe8d8}
+      .mc-ovcmd .ov-link-row .urlbox{margin-top:7px}
+      .mc-ovcmd .ov-link-row .mono{background:rgba(255,255,255,.1);color:#eafff2;border:1px solid rgba(255,255,255,.25);border-radius:8px;word-break:break-all}
       /* ---------- overlay full-screen graphics (v356) ----------
          The ten Graphics commands (S.ovGraphic): one full
          broadcast panel at a time under the bar, in the same
@@ -4187,6 +4216,10 @@
                 </div>
               </div>
             </div>
+            <div class="ov-link-row" id="mcOvLinkRow" hidden>
+              <span class="lab">📺 Overlay link for this match:</span>
+              <div class="urlbox"><span class="mono" id="mcOvLinkUrl"></span><button type="button" class="btn ghost sm" onclick="copyMatchOverlayLink()">Copy</button></div>
+            </div>
           </div>
           <div class="mc-wktwrap" id="mcWktWrap"></div>
         </div>
@@ -5317,7 +5350,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v366';
+      var APP_VERSION = 'v368';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6171,13 +6204,66 @@
         if (fbHotState && String(fbHotState.matchId) === id && !matchArchivedClosed(id, fbHotState)) return fbHotState;
         return null;
       }
+      /* Per-match overlay links (v367): the plain overlay link
+         follows the most recently updated live match — with two
+         matches live at once, whichever match updated last wins,
+         so the broadcast kept switching matches from load to load
+         (one load showed one match, a reload another). A session
+         opened through ?view=overlay&match=<matchId> is therefore
+         PINNED to that one match: ovPinId is read from the address
+         by the overlay route in init (and only there — no other
+         session is ever pinned), and the two selection points
+         below (primaryHot, composedPadState) serve that match's
+         slice alone. While the pinned match is not live the
+         overlay shows no match at all — it never substitutes
+         another match. The scorer copies the link for the match
+         on the pad from the Overlay Commands panel (see
+         renderOverlayControls / copyMatchOverlayLink). */
+      var ovPinId = '';
+      var ovPinSession = false;
+      function ovPinActive(){ return !!(ovPinSession && ovPinId); }
+      function overlayPinFromUrl(){
+        try {
+          var m = /[?&]match=([^&#]+)/.exec(location.search || '');
+          if (m) return decodeURIComponent(m[1]);
+          var h = /[?&]match=([^&#]+)/.exec(location.hash || '');
+          if (h) return decodeURIComponent(h[1]);
+        } catch(e){}
+        return '';
+      }
+      function overlayLinkFor(id){
+        return 'https://riasatbb.github.io/live-cricket-score/?view=overlay&match=' + encodeURIComponent(String(id));
+      }
+      function copyMatchOverlayLink(){
+        if (!S || S.matchId == null) return;
+        var text = overlayLinkFor(S.matchId);
+        function done(){ toast('✓ Overlay link for this match copied — paste it into PRISM / OBS'); }
+        function fallback(){
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.focus(); ta.select();
+            var ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (ok) done(); else toast('Copy failed — copy the link from the Overlay Commands panel');
+          } catch(e){ toast('Copy failed — copy the link from the Overlay Commands panel'); }
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+        else fallback();
+      }
       /* The hot slice the confirmed display state is built from:
          the pad match when this device has one on the server (so
          the scorer's own screens keep centring on their match,
          exactly as the single-slot app did), else the most
          recently updated live match, else whatever the legacy
-         node holds (a blank post-delete state, or null). */
+         node holds (a blank post-delete state, or null). A
+         pinned overlay session (v367, above) is served its own
+         match's slice alone — never the most recent other one. */
       function primaryHot(){
+        if (ovPinActive()){
+          var pin = liveSliceById(ovPinId);
+          return pin || null;
+        }
         var pad = padHot();
         if (pad && pad.teamA && pad.teamB) return pad;
         var best = null;
@@ -6198,7 +6284,15 @@
          blank its own retirement left behind. */
       function composedPadState(){
         var hot = padHot();
-        if (!hot || !hot.teamA || !hot.teamB){
+        /* Pinned overlay session (v367): compose from the pinned
+           match's slice alone. While that match is not live,
+           adopt nothing — the overlay keeps its empty bar rather
+           than ever showing another match. */
+        if (ovPinActive()){
+          hot = liveSliceById(ovPinId);
+          if (!hot || !hot.teamA || !hot.teamB) return null;
+        }
+        else if (!hot || !hot.teamA || !hot.teamB){
           if (!liveMatchExists()) return composedState();
           return null;
         }
@@ -30791,6 +30885,15 @@
         document.querySelectorAll('.ov-gfx-btn').forEach(function(b){
           b.classList.toggle('on', (b.getAttribute('data-gfx') || '') === gfx && gfx !== '');
         });
+        /* The per-match overlay link (v367): the address pinned
+           to the match on this pad, for its own PRISM / OBS
+           source. Shown only while a match with an ID is on the
+           pad; the plain link in Instructions stays as it was. */
+        var linkRow = $('mcOvLinkRow'), linkUrl = $('mcOvLinkUrl');
+        if (linkRow && linkUrl){
+          if (S && S.matchId != null){ linkUrl.textContent = overlayLinkFor(S.matchId); linkRow.hidden = false; }
+          else linkRow.hidden = true;
+        }
       }
       /* ---------- overlay event animations + info rotation ----------
          detectOverlayFx runs after every render and compares the
@@ -35318,6 +35421,9 @@
           setDeviceViewerFlag(true);
           document.body.classList.add('viewer-mode');
           document.body.classList.add('link-viewer');
+          /* Per-match overlay link (v367): ?match=<id> pins this
+             session to that match alone (see ovPinId). */
+          ovPinSession = true; ovPinId = overlayPinFromUrl();
           setView('overlay');
           /* The overlay link opens straight into clean
              (transparent) mode — only the scoreboard (v361). */
@@ -35352,6 +35458,9 @@
           setDeviceViewerFlag(true);
           document.body.classList.add('viewer-mode');
           document.body.classList.add('link-viewer');
+          /* Per-match overlay link (v367): ?match=<id> pins this
+             session to that match alone (see ovPinId). */
+          ovPinSession = true; ovPinId = overlayPinFromUrl();
           setView('overlay');
           /* The overlay link opens straight into clean
              (transparent) mode — only the scoreboard (v361). */
