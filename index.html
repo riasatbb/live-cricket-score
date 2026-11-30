@@ -5370,7 +5370,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v378';
+      var APP_VERSION = 'v379';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6023,9 +6023,20 @@
          per-match live listeners, recent-only history — and v378
          undid that narrowing: the staged sync stranded local
          library writes behind a full-sync gate, so a player added
-         on the pad never reached the server. The sync is back to
-         the whole-node, full-from-connect behaviour; only the
-         tally stays.) */
+         on the pad never reached the server.
+         v379 narrows the READS again, the safe way — no write
+         path is touched and nothing is gated: the library is
+         heard per part, so the heavy photo data (player photos,
+         team logos, the tournament banner) is fetched once and
+         then only the part that changed travels; the live slots
+         are discovered by a keys-only read and only the match
+         actually being viewed (the pad's own match, an open
+         scoreboard / Open Match page, a pinned overlay) keeps a
+         streaming listener; and History syncs its latest 10
+         matches up front, the older ones arriving on demand
+         (the Load older matches button, the Reports tab, a
+         player profile). Every write — library, live slot,
+         history filing — runs exactly as it did in v378.) */
       var fbDataUse = {};       /* node name -> { bytes, hits } downloaded this session */
       var fbDataUseRenderAt = 0, fbDataUseTimer = null;
       function noteDownload(node, val){
@@ -6059,7 +6070,24 @@
         });
         el.textContent = total ? ('Data downloaded from Firebase this session (approx.): ' + fmtDataBytes(total) + (lines.length ? '\n' + lines.join('\n') : '')) : '';
       }
-      var fbHistQuery = null;   /* the reference the history child listeners hang on (the full book, from connect) */
+      var fbHistQuery = null;   /* the query the history child listeners hang on (v379: the latest-10 window until the full book is loaded on demand) */
+      /* ---------- history window (v379) ----------
+         History syncs only its LATEST 10 matches at connect —
+         the record book only grows, and a full sync on every
+         open was one of the biggest downloads in the app. The
+         older matches load on demand (loadFullHistory): the
+         Load older matches button under the Past Matches list,
+         opening the Reports tab, or opening a player profile.
+         Loading swaps the windowed query for the full node;
+         until then a child_removed from the windowed query
+         means "fell out of the window", never "deleted" (see
+         histChildRemoved). Writes are untouched: filing,
+         editing and deleting history entries run exactly as
+         before, windowed or not. */
+      var HIST_WINDOW = 10;
+      var histFullLoaded = false;   /* the full record book has been (or is being) synced on demand */
+      var histServerKeyCount = 0;   /* entries the server holds, from the shallow key read — sizes the Load older button */
+      var histServerKeys = null;    /* the shallow key set itself: an unconfirmed key is an older match still waiting to load */
       /* ---------- concurrent live matches (v297): one slot per match ----------
          WHY: until now the server held ONE live match (the
          liveMatch node), so a second match could not be scored
@@ -6489,6 +6517,233 @@
            slot too — a ball scored on another device moves its
            status line. */
         if (changed && typeof currentViewName !== 'undefined' && currentViewName === 'openmatch' && typeof om !== 'undefined' && om.liveId){ try { lmRenderLiveStatus(); } catch(e){} }
+        /* The set of matches worth streaming follows the map
+           (v379): a match that just appeared may be the one on
+           screen, and one that retired may free its listener. */
+        try { syncLiveWatchers(); } catch(e){}
+      }
+      /* ---------- read-light sync (v379) ----------
+         The three reads below replace the three whole-node
+         listeners v378 restored, WITHOUT touching any write:
+         - the library is heard per part (attachLibraryListeners),
+           so player photos, team logos and the tournament banner
+           are downloaded once at connect and afterwards only the
+           part that changed travels;
+         - the live slots are discovered by a keys-only read and
+           only the match being viewed streams (syncLiveWatchers);
+         - History syncs its latest 10 first (see HIST_WINDOW)
+           and the rest on demand (loadFullHistory).
+         Entry flows are unaffected by construction: every write
+         path (pushLibraryIfChanged, the slot pushes, the history
+         filing engine) is byte-for-byte the v378 code, and every
+         read below feeds the SAME state functions the whole-node
+         listeners fed (applyColdFromRemote, onLiveMapChanged,
+         histChildUpsert / histChildRemoved). */
+      /* ----- the library, heard per part ----- */
+      var fbLibAsm = null;        /* the per-connection library assembly */
+      var fbLibApplyTimer = null;
+      function libAsmArray(map){
+        return Object.keys(map).sort(function(a, b){
+          var na = parseInt(a, 10), nb = parseInt(b, 10);
+          if (!isNaN(na) && !isNaN(nb)) return na - nb;
+          return a < b ? -1 : (a > b ? 1 : 0);
+        }).map(function(k){ return map[k]; });
+      }
+      function scheduleLibApply(){
+        if (fbLibApplyTimer) return;
+        fbLibApplyTimer = setTimeout(function(){ fbLibApplyTimer = null; applyLibAssembly(); }, 200);
+      }
+      function applyLibAssembly(){
+        var asm = fbLibAsm;
+        if (!asm || asm.ref !== fbLibRef || fbLibDenied) return;
+        asm.applied = true;
+        var payload = {};
+        Object.keys(asm.top).forEach(function(k){ payload[k] = asm.top[k]; });
+        if (Object.keys(asm.players).length) payload.players = libAsmArray(asm.players);
+        if (Object.keys(asm.teamLogos).length) payload.teamLogos = libAsmArray(asm.teamLogos);
+        if (Object.keys(asm.tournament).length){
+          var tn = {};
+          Object.keys(asm.tournament).sort().forEach(function(k){ tn[k] = asm.tournament[k]; });
+          payload.tournament = tn;
+        }
+        fbColdSeen = true;
+        fbLastSnapAt = Date.now();
+        applyColdFromRemote(payload);
+      }
+      function attachLibraryListeners(myLibRef){
+        var asm = { ref: myLibRef, top: {}, players: {}, teamLogos: {}, tournament: {}, applied: false };
+        fbLibAsm = asm;
+        function guard(){ return fbLibRef === myLibRef && fbLibAsm === asm; }
+        function denied(){
+          if (!guard() || fbLibDenied) return;
+          /* A read rejection latches the same legacy fallback
+             the whole-node listener's error did: the library keys
+             embedded in a whole-state liveMatch become the source. */
+          fbColdSeen = false; fbColdState = null;
+          fbLibDenied = true;
+        }
+        /* The small keys ride whole — each is small, and each
+           travels only when IT changes, never with the photos. */
+        ['nicknames','playerIds','teamRegistry','singleFixtures','pausedMatches','lastFinishedSingle','tournamentsArchive','myTeams','libAt'].forEach(function(key){
+          try {
+            myLibRef.child(key).on('value', function(snap){
+              if (!guard()) return;
+              var v = snap.val();
+              noteDownload('liveLibrary', v);
+              if (v == null) delete asm.top[key]; else asm.top[key] = v;
+              scheduleLibApply();
+            }, denied);
+          } catch(e){}
+        });
+        /* The photo-heavy parts are heard per entry: the players
+           (each record carries its photo), the team logos and the
+           tournament's own fields (the banner among them) are
+           fetched once at connect; after that only the entry that
+           actually changed travels — a tournament result landing
+           mid-match no longer re-downloads a single photo. The
+           parts are reassembled locally and fed to the same
+           applyColdFromRemote the whole-node listener fed, so
+           every reader of S sees the library exactly as before. */
+        [['players', asm.players], ['teamLogos', asm.teamLogos], ['tournament', asm.tournament]].forEach(function(pair){
+          var map = pair[1], ref = null;
+          try { ref = myLibRef.child(pair[0]); } catch(e){}
+          if (!ref) return;
+          ref.on('child_added', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
+          ref.on('child_changed', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
+          ref.on('child_removed', function(snap){ if (!guard()) return; delete map[snap.key]; scheduleLibApply(); }, denied);
+        });
+        /* A library that holds nothing at all fires no child
+           event: settle it as an empty library once, so the
+           confirmed state does not wait forever on a first part
+           that will never come. */
+        setTimeout(function(){ if (guard() && !asm.applied) applyLibAssembly(); }, 1500);
+      }
+      /* ----- the live slots: discovery + a listener per viewed match ----- */
+      var fbLiveWatch = {};          /* matchId -> slot ref carrying a streaming listener */
+      var fbLiveDiscoveredAt = 0;    /* when the slots were last discovered (keys only) */
+      /* Which live matches exist is answered the cheap way — the
+         same shallow keys-only read reconcileHistoryKeys uses
+         for History: a few bytes per match instead of every
+         match in full. Each discovered slot is read ONCE for the
+         lists; only a match being viewed keeps streaming (see
+         syncLiveWatchers). */
+      function liveDiscovery(refreshKnown){
+        if (!fbApp || !fbLiveRef || fbMultiDenied || typeof fetch !== 'function') return;
+        if (!refreshKnown && fbLiveDiscoveredAt && (Date.now() - fbLiveDiscoveredAt < 15000)) return;
+        var base = '';
+        try { base = (fbApp.options && fbApp.options.databaseURL) || ''; } catch(e){}
+        if (!base) return;
+        var myApp = fbApp;
+        fetch(base.replace(/\/+$/, '') + '/liveMatches.json?shallow=true').then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(keys){
+          if (fbApp !== myApp) return;
+          fbServerSeen = true;
+          fbLiveDiscoveredAt = Date.now();
+          if (!keys || typeof keys !== 'object'){ try { syncLiveWatchers(); } catch(e){} return; }
+          /* Slots the server no longer holds leave the map —
+             unless this device is still watching one: its own
+             listener delivers the same news, with the value. */
+          var changed = false;
+          Object.keys(fbLiveMap).forEach(function(id){ if (!keys[id] && !fbLiveWatch[id]){ delete fbLiveMap[id]; changed = true; } });
+          Object.keys(keys).forEach(function(id){
+            if (fbLiveWatch[id]) return;
+            if (!fbLiveMap[id] || refreshKnown) readLiveSlotOnce(id);
+          });
+          if (changed) onLiveMapChanged();
+          try { syncLiveWatchers(); } catch(e){}
+        }).catch(function(){});
+      }
+      function readLiveSlotOnce(id){
+        var ref = null;
+        try { ref = slotRef(id); } catch(e){}
+        if (!ref) return;
+        ref.once('value').then(function(snap){
+          var v = snap.val();
+          if (v && typeof v === 'object'){
+            noteDownload('liveMatches', v);
+            fbServerSeen = true; fbLastSnapAt = Date.now();
+            fbLiveMap[String(id)] = deep(v);
+            onLiveMapChanged();
+          }
+        }, function(err){ if (err && /permission/i.test(err.message || '')) fbMultiDenied = true; });
+      }
+      /* The matches worth streaming on THIS device: the pad's own
+         match (its scorer follows it for Take Over and adoption),
+         a match view's match, the Open Match page's match, a
+         pinned overlay's match, and — on the plain scoreboard —
+         the primary live match it is showing. Everything else is
+         listed from its one-time discovery read. */
+      function desiredLiveWatchIds(){
+        var ids = {};
+        try {
+          if (typeof S !== 'undefined' && S && S.matchId != null && S.teamA && S.teamB) ids[String(S.matchId)] = 1;
+          if (typeof matchView !== 'undefined' && matchView && matchView.kind === 'slice' && matchView.id != null) ids[String(matchView.id)] = 1;
+          if (typeof om !== 'undefined' && om && om.liveId) ids[String(om.liveId)] = 1;
+          if (ovPinActive()) ids[String(ovPinId)] = 1;
+          if (typeof currentViewName !== 'undefined' && currentViewName === 'scoreboard'
+              && !(typeof matchView !== 'undefined' && matchView)
+              && !(typeof archiveView !== 'undefined' && archiveView)){
+            var ph = primaryHot();
+            if (ph && ph.matchId != null) ids[String(ph.matchId)] = 1;
+          }
+        } catch(e){}
+        return ids;
+      }
+      function syncLiveWatchers(){
+        if (!fbLiveRef || fbMultiDenied) return;
+        var want = desiredLiveWatchIds();
+        Object.keys(fbLiveWatch).forEach(function(id){
+          if (!want[id]){ try { fbLiveWatch[id].off('value'); } catch(e){} delete fbLiveWatch[id]; }
+        });
+        Object.keys(want).forEach(function(id){
+          if (fbLiveWatch[id]) return;
+          var ref = null;
+          try { ref = slotRef(id); } catch(e){}
+          if (!ref) return;
+          fbLiveWatch[id] = ref;
+          ref.on('value', function(snap){
+            if (fbLiveWatch[id] !== ref) return;
+            fbServerSeen = true; fbLastSnapAt = Date.now();
+            var v = snap.val();
+            if (v && typeof v === 'object'){ noteDownload('liveMatches', v); fbLiveMap[id] = deep(v); }
+            else if (fbLiveMap[id]){ delete fbLiveMap[id]; }
+            onLiveMapChanged();
+          }, function(err){
+            if (fbLiveWatch[id] !== ref) return;
+            delete fbLiveWatch[id];
+            fbMultiDenied = true;   /* the slots are refused — the legacy fallback latches, exactly as the whole-node listener's rejection did */
+          });
+        });
+      }
+      /* Navigation and pad changes move the viewed set without a
+         map change of their own (opening a scoreboard, claiming
+         a match): a slow tick keeps the watch set honest. */
+      setInterval(function(){ try { syncLiveWatchers(); } catch(e){} }, 2000);
+      /* ----- history: windowed listeners + on-demand full load ----- */
+      function attachHistQueryListeners(){
+        if (!fbHistRef) return;
+        if (fbHistQuery){ try { fbHistQuery.off(); } catch(e){} fbHistQuery = null; }
+        var myQuery = histFullLoaded ? fbHistRef : fbHistRef.orderByKey().limitToLast(HIST_WINDOW);
+        fbHistQuery = myQuery;
+        var histErr = function(err){
+          if (fbHistQuery !== myQuery) return;
+          histFbError = (err && err.message) ? err.message : String(err || 'unknown error');
+          try { renderHistory(); } catch(e){}
+        };
+        myQuery.on('child_added', function(snap){ if (fbHistQuery !== myQuery) return; noteDownload('matchHistory', snap.val()); histChildUpsert(snap.key, snap.val()); }, histErr);
+        myQuery.on('child_changed', function(snap){ if (fbHistQuery !== myQuery) return; noteDownload('matchHistory', snap.val()); histChildUpsert(snap.key, snap.val()); }, histErr);
+        myQuery.on('child_removed', function(snap){ if (fbHistQuery !== myQuery) return; histChildRemoved(snap.key); }, histErr);
+      }
+      /* Load the WHOLE record book on demand (v379): the click
+         that asks for older matches — the button under the Past
+         Matches list, the Reports tab, a player profile. The
+         windowed query is swapped for the full node and every
+         older entry streams in through the same per-entry
+         listeners. Nothing about history WRITES changes. */
+      function loadFullHistory(){
+        if (histFullLoaded) return;
+        histFullLoaded = true;
+        if (fbHistRef){ try { attachHistQueryListeners(); } catch(e){} }
+        try { renderHistory(); } catch(e){}
       }
       /* A match whose record already sits in permanent History is
          FINISHED — for good (v299). Its ID can never be live again:
@@ -19810,7 +20065,7 @@
         if (pr) pr.hidden = histTab !== 'reports';
         var opts = $('histOpts'); if (opts) opts.hidden = histTab !== 'home';
         var top = $('histTopHome'); if (top) top.hidden = histTab !== 'home';
-        if (histTab === 'reports'){ try { renderRepScopeOptions(); } catch(e){} try { updateHistBackupCount(); } catch(e){} }
+        if (histTab === 'reports'){ try { loadFullHistory(); } catch(e){} try { renderRepScopeOptions(); } catch(e){} try { updateHistBackupCount(); } catch(e){} }
         try { window.scrollTo({ top:0, behavior:'smooth' }); } catch(e){}
       }
       function openHistoryReports(){
@@ -20428,7 +20683,9 @@
         if (typeof firebase === 'undefined' || !firebase.database){ throw new Error('Firebase library did not load'); }
         if (fbRef){ try{ fbRef.off(); }catch(e){} fbRef = null; }
         if (fbLiveRef){ try{ fbLiveRef.off(); }catch(e){} fbLiveRef = null; }
+        fbLiveWatch = {};   /* v379: per-slot watchers belong to the old connection — their guards go dead with the reset */
         if (fbLibRef){ try{ fbLibRef.off(); }catch(e){} fbLibRef = null; }
+        fbLibAsm = null;    /* v379: the per-part library assembly likewise — a stale part listener can no longer apply */
         if (fbHistRef){ try{ fbHistRef.off(); }catch(e){} fbHistRef = null; }
         if (fbHistQuery){ try{ fbHistQuery.off(); }catch(e){} fbHistQuery = null; }
         fbDataUse = {};
@@ -20509,26 +20766,19 @@
         try {
           fbLibRef = fbApp.database().ref('liveLibrary');
           var myLibRef = fbLibRef;
-          /* The whole library node is heard on one listener from
-             the moment the connection opens (the pre-v375 sync):
-             every key — the registries, logos, tournament book and
-             parked matches — is on this device before any surface
-             can edit the library, so a local library write always
-             pushes from the server's true content, never from a
-             partial copy still waiting on staged keys. Each
-             snapshot feeds applyColdFromRemote whole, exactly as
-             the payload arrives. */
-          myLibRef.on('value', function(snap){
-            if (fbLibRef !== myLibRef) return;
-            noteDownload('liveLibrary', snap.val());
-            fbColdSeen = true;
-            fbLastSnapAt = Date.now();
-            applyColdFromRemote(snap.val());
-          }, function(err){
-            if (fbLibRef !== myLibRef) return;
-            fbColdSeen = false; fbColdState = null;
-            fbLibDenied = true;
-          });
+          /* The library is heard PER PART from the moment the
+             connection opens (v379 — see attachLibraryListeners):
+             every key still lands on this device before any
+             surface can edit the library, so a local library
+             write always pushes from the server's true content —
+             but the parts arrive separately, so the photo-heavy
+             data (player photos, team logos, the tournament
+             banner) is fetched once and never re-downloaded when
+             an unrelated part of the library changes. The parts
+             are reassembled and fed to applyColdFromRemote whole,
+             exactly as the old whole-node snapshot was. A read
+             rejection latches the same legacy fallback as before. */
+          attachLibraryListeners(myLibRef);
           /* v377: the sign-in may have landed before this
              connection existed — run the own-profile fetch now
              that the library reference is here (it no-ops when
@@ -20547,26 +20797,22 @@
            are published. */
         try {
           fbLiveRef = fbApp.database().ref('liveMatches');
-          var myLiveRef = fbLiveRef;
-          /* The whole liveMatches node is heard on one listener
-             (the pre-v375 sync): every snapshot replaces fbLiveMap
-             wholesale, so a slot another device retired can never
-             linger in this device's map, and onLiveMapChanged runs
-             the same follow-up on each delivery. */
-          myLiveRef.on('value', function(snap){
-            if (fbLiveRef !== myLiveRef) return;
-            fbServerSeen = true;
-            fbLastSnapAt = Date.now();
-            var v = snap.val();
-            noteDownload('liveMatches', v);
-            var map = {};
-            if (v && typeof v === 'object'){ Object.keys(v).forEach(function(k){ if (v[k] && typeof v[k] === 'object') map[String(k)] = deep(v[k]); }); }
-            fbLiveMap = map;
-            onLiveMapChanged();
-          }, function(err){
-            if (fbLiveRef !== myLiveRef) return;
-            fbMultiDenied = true;
-          });
+          /* The slots are NOT heard on one whole-node listener
+             any more (v379): a keys-only discovery finds which
+             matches are live and reads each once for the lists,
+             and only the match this device is actually viewing
+             keeps a streaming per-slot listener (see
+             liveDiscovery / syncLiveWatchers) — another match's
+             ball no longer downloads here at all. fbLiveMap is
+             maintained entry by entry instead of replaced
+             wholesale; discovery drops slots the server no longer
+             holds, so a retired slot can never linger in the map.
+             A rejected slot read latches fbMultiDenied, the same
+             legacy fallback the whole-node rejection latched. */
+          fbLiveWatch = {};
+          fbLiveDiscoveredAt = 0;
+          liveDiscovery(true);
+          try { syncLiveWatchers(); } catch(e){}
         } catch(e){ fbLiveRef = null; fbMultiDenied = true; }
         /* The scoring sessions (v298): matchSessions/<matchId>
            names the ONE account scoring each match right now.
@@ -20623,22 +20869,16 @@
            and one shallow key-only read at connect (a few bytes per
            match — see reconcileHistoryKeys) covers deletes that
            happened while this device was away. */
-        /* The full record book syncs from connect (the pre-v375
-           behaviour): the listeners hang on the plain node
-           reference, so every entry is live from the first pass —
-           no limited window, no on-demand full load. fbHistRef is
-           that same reference; every write and one-off read keeps
-           using it unchanged. */
-        var myQuery = myHistRef;
-        fbHistQuery = myQuery;
-        var histErr = function(err){
-          if (fbHistQuery !== myQuery) return;
-          histFbError = (err && err.message) ? err.message : String(err || 'unknown error');
-          try { renderHistory(); } catch(e){}
-        };
-        myQuery.on('child_added', function(snap){ if (fbHistQuery !== myQuery) return; noteDownload('matchHistory', snap.val()); histChildUpsert(snap.key, snap.val()); }, histErr);
-        myQuery.on('child_changed', function(snap){ if (fbHistQuery !== myQuery) return; noteDownload('matchHistory', snap.val()); histChildUpsert(snap.key, snap.val()); }, histErr);
-        myQuery.on('child_removed', function(snap){ if (fbHistQuery !== myQuery) return; histChildRemoved(snap.key); }, histErr);
+        /* The listeners hang on a WINDOWED query at connect
+           (v379): the latest 10 matches only, ordered by key —
+           a match's key is its creation timestamp, so key order
+           is age order. The full book loads on demand
+           (loadFullHistory swaps the query for the plain node —
+           see attachHistQueryListeners). fbHistRef stays the
+           plain node reference; every write and one-off read
+           keeps using it unchanged, windowed or not. */
+        attachHistQueryListeners();
+        var myQuery = fbHistQuery;
         reconcileHistoryKeys();
         /* If the shallow read cannot complete (offline, blocked),
            do not leave the History status claiming "syncing"
@@ -20812,8 +21052,10 @@
       function disconnectFirebase(){
         if (fbRef){ try{ fbRef.off(); }catch(e){} }
         if (fbLiveRef){ try{ fbLiveRef.off(); }catch(e){} fbLiveRef = null; }
+        fbLiveWatch = {};   /* v379: deadens the per-slot watcher guards */
         fbLiveMap = {}; fbLiveSig = ''; fbMultiDenied = false; fbFirstSnapHook = null;
         if (fbLibRef){ try{ fbLibRef.off(); }catch(e){} fbLibRef = null; }
+        fbLibAsm = null;    /* v379: deadens the per-part library listener guards */
         if (fbAdminRef){ try{ fbAdminRef.off(); }catch(e){} fbAdminRef = null; }
         ADMINS = {}; adminsLoaded = false;
         fbHotState = null; fbColdState = null; fbColdSeen = false;
@@ -22796,6 +23038,20 @@
         histSeq++;
         /* v321: direct home re-render, as in histChildUpsert. */
         try { renderLiveHome(); } catch(e){}
+        /* Windowed sync (v379): while only the latest 10 are
+           synced, a child_removed usually means the entry fell
+           OUT of the window because a newer match was filed —
+           not that it was deleted. It leaves the confirmed set
+           (so the lists show the window) but stays in the local
+           book, and returns the moment the full book is loaded
+           on demand. A REAL delete still lands here in full:
+           the tombstone listener removes the entry from HIST
+           itself, and the key reconciliation drops it for good. */
+        if (!histFullLoaded){
+          delete histConfirmed[id];
+          afterHistRemoteChange();
+          return;
+        }
         /* A match Firebase used to confirm but no longer holds was
            deleted (by the scorer, from any device) — it must vanish
            here too, instead of living on forever in this device's
@@ -22825,6 +23081,8 @@
           histSyncedOnce = true;
           histSeq++;
           if (!keys || typeof keys !== 'object'){ try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} return; }
+          histServerKeyCount = Object.keys(keys).length;   /* v379: sizes the Load older matches button */
+          histServerKeys = keys;
           var changed = false;
           Object.keys(HIST).forEach(function(id){
             if (histConfirmed[id] && !keys[id] && !histDeleted[id]){ delete HIST[id]; delete histConfirmed[id]; changed = true; }
@@ -22868,26 +23126,31 @@
             handleLiveSync();
           }).catch(function(){ fbRefreshInFlight = false; });
         }
-        /* After a long silence the live slots are re-read whole
-           (the pre-v375 safety net): the snapshot replaces
-           fbLiveMap and runs the usual follow-up pass. */
+        /* After a long silence the live slots are re-discovered
+           (v379): the keys-only read finds what is live now and
+           refreshes each unwatched slot's one-time read, and the
+           viewed match's own listener has kept streaming anyway —
+           the old whole-node re-read no longer happens. */
         if (!fresh && fbLiveRef){
-          fbLiveRef.once('value').then(function(snap){
-            var v = snap.val();
-            noteDownload('liveMatches', v);
-            var map = {};
-            if (v && typeof v === 'object'){ Object.keys(v).forEach(function(k){ if (v[k] && typeof v[k] === 'object') map[String(k)] = deep(v[k]); }); }
-            fbLiveMap = map;
-            onLiveMapChanged();
-          }).catch(function(){});
+          liveDiscovery(true);
         }
         if (!fresh && fbHistRef){
-          /* History is re-read in full too (the pre-v375 safety
-             net): the authoritative merge settles anything the
-             per-entry listeners missed while this device was away,
-             and the shallow key reconciliation runs alongside it. */
+          /* History's safety net respects the window (v379):
+             while only the latest 10 are synced, the re-read
+             covers that window alone (through the same per-entry
+             upsert) and the shallow key reconciliation runs
+             alongside it; once the full book has been loaded on
+             demand, the authoritative full merge runs as before. */
           histFbError = '';
-          fbHistRef.once('value').then(function(snap){ noteDownload('matchHistory', snap.val()); mergeRemoteHistory(snap.val()); }).catch(function(){});
+          if (histFullLoaded){
+            fbHistRef.once('value').then(function(snap){ noteDownload('matchHistory', snap.val()); mergeRemoteHistory(snap.val()); }).catch(function(){});
+          } else {
+            fbHistRef.orderByKey().limitToLast(HIST_WINDOW).once('value').then(function(snap){
+              var v = snap.val();
+              noteDownload('matchHistory', v);
+              if (v && typeof v === 'object') Object.keys(v).forEach(function(id){ histChildUpsert(id, v[id]); });
+            }).catch(function(){});
+          }
           reconcileHistoryKeys();
           flushHistoryPending();
           flushHistoryDeletes();
@@ -23298,6 +23561,10 @@
       var pfEditCtx = null;
       function openPlayerProfile(team, name, pid){
         if (!name) return;
+        /* A profile's career figures span the whole record book:
+           opening one is the click that loads the older matches
+           on demand (v379). */
+        try { loadFullHistory(); } catch(e){}
         profileCtx = { team: team || '', name: name, pid: pid || lookupPlayerId(team || '', name) || '' };
         pfDirty = false; pfPhotoDraft = null; pfEditOpen = false;
         var em = $('pfEditModal'); if (em) em.classList.remove('show');
@@ -30368,15 +30635,27 @@
         var el = $('histList'); if (!el) return;
         var all = allRecordMatches();
         var matches = all.filter(matchInFilter).filter(histSearchMatch).filter(histMonthMatch).filter(histTypeMatch);
+        /* On-demand history (v379): while only the latest 10 are
+           synced, the list ends with the button that loads the
+           older matches — shown when the server's key set holds
+           entries this device has not confirmed (they sit beyond
+           the window), or, before the key read lands, when the
+           window itself came back full. */
+        var olderWaiting = false;
+        if (!histFullLoaded && histSyncedOnce){
+          if (histServerKeys) Object.keys(histServerKeys).forEach(function(id){ if (!histConfirmed[id]) olderWaiting = true; });
+          else if (Object.keys(histConfirmed).length >= HIST_WINDOW) olderWaiting = true;
+        }
+        var loadOlder = olderWaiting ? '<div class="card" style="text-align:center"><button type="button" class="btn ghost" onclick="loadFullHistory()">Load older matches</button></div>' : '';
         if (!all.length){
-          el.innerHTML = '<div class="card"><p class="note" style="margin:0">No matches recorded yet.</p></div>';
+          el.innerHTML = '<div class="card"><p class="note" style="margin:0">No matches recorded yet.</p></div>' + loadOlder;
           return;
         }
         if (!matches.length){
-          el.innerHTML = '<div class="card"><p class="note" style="margin:0">No past matches match the current search, month and filters.</p></div>';
+          el.innerHTML = '<div class="card"><p class="note" style="margin:0">No past matches match the current search, month and filters.</p></div>' + loadOlder;
           return;
         }
-        el.innerHTML = matches.map(histMatchCardHTML).join('');
+        el.innerHTML = matches.map(histMatchCardHTML).join('') + loadOlder;
       }
 
       /* ---------- rendering ---------- */
@@ -35747,7 +36026,7 @@
            can never land on a stale list left over from before a
            match was deleted. Entering the scoreboard runs the
            ghost guard for the same reason. */
-        if (v==='live'){ try { renderLiveHome(); } catch(e){} }
+        if (v==='live'){ try { liveDiscovery(false); } catch(e){} try { renderLiveHome(); } catch(e){} }
         if (v==='allmatches'){ try { renderAllMatches(); } catch(e){} }
         if (v==='alltn'){ try { renderAllTournaments(); } catch(e){} }
         document.querySelectorAll('.vtab').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-view')===v); });
@@ -35769,6 +36048,10 @@
            shown. */
         try { scheduleFitOverlay(); } catch(e){}
         if (v==='scoreboard'){ try { guardViewerScoreboard(); } catch(e){} }
+        /* The viewed-match set follows navigation at once (v379):
+           the scoreboard just opened starts streaming its match
+           now, not at the next watcher tick. */
+        try { syncLiveWatchers(); } catch(e){}
         if (v==='scorer'){ try { updateScoringOnly(); } catch(e){} } else { try { closeScorerPop(); } catch(e){} }
         window.scrollTo({ top:0, behavior:'smooth' });
       }
