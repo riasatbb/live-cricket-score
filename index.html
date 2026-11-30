@@ -5350,7 +5350,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v368';
+      var APP_VERSION = 'v369';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -18829,6 +18829,16 @@
       function homeProfileHTML(){
         if (!authUser){
           homeProfileTarget = null;
+          if (authRestorePending){
+            /* v369: same restoring state as the auth bar — the
+               card must not sit on Guest while the launch is
+               still bringing this device's sign-in back. */
+            return '<div class="hm-sec"><div class="hm-sec-head"><h3>Profile</h3></div>'
+              + '<div class="hm-profile hm-profile-guest">'
+              + '<span class="hm-pf-photo"><span class="hm-pf-ini" aria-hidden="true">⏳</span></span>'
+              + '<span class="hm-pf-main"><span class="hm-pf-name">Signing you in…</span><span class="hm-pf-sub">Restoring your Google session on this device</span>'
+              + '</span></div></div>';
+          }
           return '<div class="hm-sec"><div class="hm-sec-head"><h3>Profile</h3></div>'
             + '<div class="hm-profile hm-profile-guest">'
             + '<span class="hm-pf-photo"><span class="hm-pf-ini" aria-hidden="true">👤</span></span>'
@@ -20425,7 +20435,7 @@
         setFbStage('idle');
         fbRef=null; fbApp=null; fbIsDefault=false; fbReady=false; fbConnecting=false;
         fbConfirmedState = null; fbServerSeen = false;
-        fbAuth=null; authUser=null; renderAuthBar();
+        fbAuth=null; authUser=null; authRestorePending=false; renderAuthBar();
         setPadLocked(false);
         setConnStatus('local', 'Firebase disconnected — running in Local Mode. Scoring continues and is backed up on this device.');
       }
@@ -20455,6 +20465,12 @@
          writers.
          ============================================================ */
       var fbAuth = null, authUser = null;
+      /* v369: while a previous sign-in is still being restored on
+         this launch, the surfaces show "Signing you in…" — never a
+         Guest card — until the restore settles one way or the
+         other. nativeRestoreTried keeps the native-session restore
+         below to a single attempt per launch. */
+      var authRestorePending = false, nativeRestoreTried = false;
       /* The Auth library no longer holds up the connection (v234):
          the head loader declares the database ready the moment it
          lands and fires this hook when the Auth build arrives. If
@@ -20471,9 +20487,29 @@
         if (!fbApp || typeof firebase === 'undefined' || !window.__fbAuthLibReady || !fbApp.auth){ renderAuthBar(); return; }
         try {
           fbAuth = fbApp.auth();
+          /* v369: pin the session to LOCAL persistence explicitly,
+             so a sign-in is stored durably on this device and
+             Firebase itself brings it back on the next launch —
+             never left to a default that can end up session-only
+             inside an app WebView. */
+          try {
+            if (fbAuth.setPersistence && firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence && firebase.auth.Auth.Persistence.LOCAL){
+              var pp = fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+              if (pp && typeof pp.catch === 'function') pp.catch(function(){});
+            }
+          } catch(e){}
+          /* v369: from here until the first auth-state answer (and
+             any native restore it triggers) settles, this launch is
+             "restoring" — the auth bar, the home Profile card and
+             the pad's lock note say "Signing you in…" instead of
+             dropping to Guest / View-only. */
+          authRestorePending = true;
+          try { renderAuthBar(); } catch(e){}
+          setTimeout(function(){ if (authRestorePending && !authUser) settleAuthRestore(); }, 15000);
           fbAuth.onAuthStateChanged(function(user){
             authUser = user || null;
-            if (authUser){ homeSignInError = ''; homeSignInRetry = false; }   /* v320: a landed sign-in clears the guest card's failure note */
+            if (authUser){ authRestorePending = false; homeSignInError = ''; homeSignInRetry = false; }   /* v320: a landed sign-in clears the guest card's failure note */
+            else if (authRestorePending){ try { tryRestoreNativeSession(); } catch(e){ settleAuthRestore(); } }
             renderAuthBar();
             try { applyAdminUi(); } catch(e){}
             if (authUser){
@@ -20514,6 +20550,57 @@
             }).catch(function(err){ noteSignInError('⚠️ Google sign-in did not complete: ' + ((err && err.message) ? err.message : err)); });
           }
         } catch(e){ fbAuth = null; renderAuthBar(); }
+      }
+      /* v369: settle the launch restore — the surfaces stop saying
+         "Signing you in…" and show the signed-in or Guest state
+         that is actually true now. */
+      function settleAuthRestore(){
+        if (!authRestorePending) return;
+        authRestorePending = false;
+        try { renderAuthBar(); } catch(e){}
+        try { applyOwnerLocks(); } catch(e){}
+      }
+      /* v369: the web session does not always survive an app close
+         on its own (the owner's video: sign in, score, close the
+         app, come back — View-only, because the page opened as a
+         guest). The native Firebase Authentication plugin in the
+         app keeps its OWN session on the device, and that one
+         does survive. So when the web side opens with no user
+         inside an app, ask the plugin who is signed in natively;
+         if someone is, exchange their fresh ID token for a web
+         session — the same account, the same uid, so their
+         matches, their admin grants and a scoring session they
+         left open without SAVE are theirs again, not "another
+         scorer's". Runs once per launch; any failure settles to
+         the plain Guest state, and an explicit sign-out signs
+         the plugin out too, so nothing is resurrected after it. */
+      function tryRestoreNativeSession(){
+        if (authUser){ authRestorePending = false; return; }
+        if (nativeRestoreTried){ settleAuthRestore(); return; }
+        nativeRestoreTried = true;
+        var nativeAuth = null;
+        try { nativeAuth = nativeAuthPlugin(); } catch(e){}
+        if (!nativeAuth || typeof nativeAuth.getCurrentUser !== 'function'){ settleAuthRestore(); return; }
+        var settled = false;
+        var timer = setTimeout(function(){ if (!settled){ settled = true; settleAuthRestore(); } }, 10000);
+        function done(){ if (!settled){ settled = true; clearTimeout(timer); } }
+        nativeAuthProbeOnce(nativeAuth).then(function(ready){
+          if (!ready){ done(); settleAuthRestore(); return null; }
+          return nativeAuth.getCurrentUser();
+        }).then(function(res){
+          if (!res) return null;
+          var nu = res.user || null;
+          if (!nu){ done(); settleAuthRestore(); return null; }
+          if (typeof nativeAuth.getIdToken !== 'function'){ done(); settleAuthRestore(); return null; }
+          return nativeAuth.getIdToken().then(function(tok){
+            var token = tok && tok.token;
+            if (!token || authUser || !fbAuth || !authProviderReady()){ done(); settleAuthRestore(); return; }
+            var credential = firebase.auth.GoogleAuthProvider.credential(token);
+            return fbAuth.signInWithCredential(credential).then(function(){
+              done(); /* onAuthStateChanged lands the user and clears the pending state */
+            }).catch(function(){ done(); settleAuthRestore(); });
+          });
+        }).catch(function(){ done(); settleAuthRestore(); });
       }
       /* Inside the Android apps (Capacitor WebView — Viewer and
          Control alike), Google blocks the web popup/redirect sign-in
@@ -20719,6 +20806,7 @@
       }
       function signOutUser(){
         if (!fbAuth) return;
+        nativeRestoreTried = true;   /* v369: an explicit sign-out is never undone by the launch restore */
         var nativeAuth = nativeAuthPlugin();
         var nativeOut = nativeAuth ? nativeAuth.signOut().catch(function(){}) : Promise.resolve();
         nativeOut.then(function(){ return fbAuth.signOut(); }).then(function(){ toast('Signed out — you are now in guest (view-only) mode'); }).catch(function(err){ toast('⚠️ Sign out failed: ' + ((err && err.message) ? err.message : err)); });
@@ -20748,6 +20836,13 @@
             + '<div><div class="ab-name">' + esc(nm) + badge + '</div>'
             + '<div class="ab-sub">' + esc(authUser.email || '') + '</div></div></div>'
             + '<button type="button" class="btn ghost sm" onclick="signOutUser()">Sign out</button></div>';
+        } else if (authRestorePending) {
+          /* v369: a previous sign-in is still being restored on
+             this launch — say so, never flash Guest / View-only
+             at someone who is in fact signed in on this device. */
+          html = '<div class="authbar"><div class="ab-main"><span class="ab-avatar" aria-hidden="true">⏳</span>'
+            + '<div><div class="ab-name">Signing you in…</div>'
+            + '<div class="ab-sub">Restoring your Google session on this device</div></div></div></div>';
         } else {
           html = '<div class="authbar"><div class="ab-main"><span class="ab-avatar" aria-hidden="true">👤</span>'
             + '<div><div class="ab-name">Guest mode<span class="ab-badge" style="background:var(--chip);color:var(--muted);border:1px solid var(--line)">View only</span></div>'
@@ -20962,6 +21057,7 @@
         }
       }
       function ownerLockMessage(){
+        if (!authUser && authRestorePending) return '⏳ <b>Signing you in…</b> — restoring your Google session on this device; your scoring access comes back on its own.';
         var sess = (S && S.matchId != null) ? matchSession(S.matchId) : null;
         if (sess && sess.uid && sess.uid !== currentUid()){
           return '🔒 <b>' + esc(sess.name || 'Another scorer') + ' is scoring this match</b> — scoring opens when they hand it over with Save on the match\'s Open Match page.';
