@@ -5381,7 +5381,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v381';
+      var APP_VERSION = 'v382';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -21636,7 +21636,7 @@
             : (myAdminRecord() ? '<span class="ab-badge admin">Admin</span>' : '<span class="ab-badge">Signed in</span>');
           html = '<div class="authbar"><div class="ab-main">' + eye + photo
             + '<div><div class="ab-name">' + esc(nm) + badge + '</div>'
-            + '<div class="ab-sub">' + esc(authUser.email || '') + (authUser.uid ? ' · uid …' + esc(String(authUser.uid).slice(-6)) : '') + '</div></div></div>'
+            + '<div class="ab-sub">' + esc(authUser.email || '') + '</div></div></div>'
             + '<button type="button" class="btn ghost sm" onclick="signOutUser()">Sign out</button></div>';
         } else if (authRestorePending) {
           /* v369: a previous sign-in is still being restored on
