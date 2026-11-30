@@ -5381,7 +5381,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v380';
+      var APP_VERSION = 'v381';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6098,6 +6098,7 @@
          before, windowed or not. */
       var HIST_WINDOW = 10;
       var histFullLoaded = false;   /* the full record book has been (or is being) synced on demand */
+      var histQueryFull = false;    /* the ATTACHED history query is the full node (v381) — child_removed semantics follow the attached query, not histFullLoaded: the cache system may complete the book (histFullLoaded) while the windowed query is still attached, and its child_removed still means "fell out of the window" */
       var histServerKeyCount = 0;   /* entries the server holds, from the shallow key read — sizes the Load older button */
       var histServerKeys = null;    /* the shallow key set itself: an unconfirmed key is an older match still waiting to load */
       /* ---------- concurrent live matches (v297): one slot per match ----------
@@ -6742,6 +6743,7 @@
         if (fbHistQuery){ try { fbHistQuery.off(); } catch(e){} fbHistQuery = null; }
         var myQuery = histFullLoaded ? fbHistRef : fbHistRef.orderByKey().limitToLast(HIST_WINDOW);
         fbHistQuery = myQuery;
+        histQueryFull = !!histFullLoaded;
         var histErr = function(err){
           if (fbHistQuery !== myQuery) return;
           histFbError = (err && err.message) ? err.message : String(err || 'unknown error');
@@ -6760,8 +6762,20 @@
       function loadFullHistory(){
         if (histFullLoaded) return;
         histFullLoaded = true;
+        /* v381: the whole book may already be on this device,
+           verified against the server's key set — then "loading
+           the full history" is already done and not one entry is
+           downloaded again. Only a book the verification found
+           incomplete goes to the full-node listeners. */
+        if (histCacheVerified && !histMissingOnServer()){ try { renderHistory(); } catch(e){} return; }
         if (fbHistRef){ try { attachHistQueryListeners(); } catch(e){} }
         try { renderHistory(); } catch(e){}
+      }
+      /* Server keys this device holds no entry for (v381): the
+         gap the cache verification still has to close. */
+      function histMissingOnServer(){
+        if (!histServerKeys) return false;
+        return Object.keys(histServerKeys).some(function(id){ return !HIST[id] && !isHistGone(id) && !histDeleted[id]; });
       }
       /* A match whose record already sits in permanent History is
          FINISHED — for good (v299). Its ID can never be live again:
@@ -19559,10 +19573,20 @@
            render kept restating. Once History has synced, the
            fresh computation above is shown exactly as computed;
            only a synced book with no entry for the player earns
-           real zeros. */
+           real zeros.
+           v381: the gate is now the cache verification
+           (histCacheVerified). The v379 window alone made the
+           gate open over the latest 10 entries only, so the card
+           stated the window's partial totals (6/50/4) as a career
+           record. The figures now wait until the device cache has
+           been verified against the server's key set and every
+           server entry is on the device (cached or fetched once)
+           — the aggregate then spans the whole server-verified
+           book (10/51/6), on a first load and on every reload,
+           while the book itself is not re-downloaded. */
         var stats = !pid
           ? stat('—', 'Matches') + stat('—', 'Runs') + stat('—', 'Wickets')
-          : (!histSyncedOnce
+          : (!(histSyncedOnce && (histCacheVerified || histFullLoaded))
               ? stat('…', 'Matches') + stat('…', 'Runs') + stat('…', 'Wickets')
               : (rec
                   ? stat(rec.matches, 'Matches') + stat(rec.runs, 'Runs') + stat(rec.wkts, 'Wickets')
@@ -20909,7 +20933,7 @@
         /* If the shallow read cannot complete (offline, blocked),
            do not leave the History status claiming "syncing"
            forever — the entries themselves still arrive per child. */
-        setTimeout(function(){ if (fbHistQuery === myQuery && !histSyncedOnce){ histSyncedOnce = true; try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} } }, 8000);
+        setTimeout(function(){ if (fbHistQuery === myQuery && !histSyncedOnce){ histSyncedOnce = true; histCacheVerified = true; try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} } }, 8000);
         }
         function attachDeletedListener(){
         /* Delete tombstones live at their own path, matchHistoryDeleted —
@@ -21090,6 +21114,7 @@
         if (fbDelRef){ try{ fbDelRef.off(); }catch(e){} fbDelRef = null; }
         if (fbConnRef){ try{ fbConnRef.off(); }catch(e){} fbConnRef = null; }
         histSyncedOnce = false;
+        histCacheVerified = false; histReconcileBusy = false;   /* v381: the next connection verifies the cache again */
         if (fbGateTimer){ clearTimeout(fbGateTimer); fbGateTimer = null; }
         /* A deliberate disconnect stops the auto-retry chain; the
            panel's Retry button (or Connect) starts it again. */
@@ -22522,6 +22547,37 @@
          lists or resurrects that match again, ever. */
       var histGone = {};
       var fbHistRef = null, fbDelRef = null, histSyncedOnce = false, histFbError = '';
+      /* ---------- device History cache (v381) ----------
+         The owner's system: old data downloads ONCE and then
+         lives in this device's cache (LS_HIST_KEY, written by
+         saveHistLocal on every server delivery) alongside the
+         server copy — it is not downloaded again on every open.
+         The cache loads at startup in EVERY session, viewer
+         sessions included (the live-match backup stays
+         server-only for viewers, exactly as before — only the
+         permanent History book is cached). A cached entry is
+         never trusted on its own: at connect the shallow
+         key-only read (reconcileHistoryKeys) verifies the whole
+         cache against the server — an id the server still holds
+         and no tombstone names is confirmed FROM the cache with
+         no download; an id the server no longer holds is dropped
+         here too; an id the server holds but this device has
+         never cached is fetched once, singly, and joins the
+         cache. histCacheVerified flips true only when that
+         verification has run this session (or the full book has
+         been synced), and the home Profile card's figures wait
+         for it — so the stats are always computed over the
+         server-verified book, never over unverified phone data,
+         while the book itself almost never travels twice. An
+         entry opened from History is re-read singly from the
+         server before it is shown or edited
+         (refreshHistEntryFromServer), and every History edit
+         still writes through pushHistoryEntry to the server
+         first-class, the cache following the confirmed write —
+         so an edit can never live only in the cache. */
+      var histCacheVerified = false;  /* this session's cache-vs-server verification has completed */
+      var histCacheIds = {};          /* matchId -> true: entries this device loaded from its own cache at startup */
+      var histReconcileBusy = false; /* a key reconciliation (and its single-entry fetches) is in flight */
       /* Bumped on EVERY change to the record book (per-entry
          upsert / removal, the bulk snapshot merge, the tombstone
          merge, the key reconciliation, a locally filed match being
@@ -22630,7 +22686,7 @@
           if (!raw) return;
           var v = JSON.parse(raw);
           var arr = Array.isArray(v) ? v : (v && Array.isArray(v.matches) ? v.matches : []);
-          arr.forEach(function(e){ if (e && e.id != null) HIST[String(e.id)] = e; });
+          arr.forEach(function(e){ if (e && e.id != null){ HIST[String(e.id)] = e; histCacheIds[String(e.id)] = true; } });
           if (v && Array.isArray(v.deleted)) v.deleted.forEach(function(id){ histDeleted[String(id)] = true; });
           if (v && Array.isArray(v.confirmed)) v.confirmed.forEach(function(id){ histConfirmed[String(id)] = true; });
           if (v && Array.isArray(v.gone)) v.gone.forEach(function(id){ histGone[String(id)] = true; });
@@ -23131,8 +23187,13 @@
            on demand. A REAL delete still lands here in full:
            the tombstone listener removes the entry from HIST
            itself, and the key reconciliation drops it for good. */
-        if (!histFullLoaded){
-          delete histConfirmed[id];
+        if (!histQueryFull){
+          /* v381: an entry the server's key set still holds is
+             not un-confirmed by falling out of the window — its
+             cached copy stands verified (see
+             reconcileHistoryKeys). Only an id the key set does
+             not know leaves the confirmed set here. */
+          if (!(histServerKeys && histServerKeys[id])) delete histConfirmed[id];
           afterHistRemoteChange();
           return;
         }
@@ -23159,24 +23220,108 @@
       function reconcileHistoryKeys(){
         var base = '';
         try { base = (fbApp && fbApp.options && fbApp.options.databaseURL) || ''; } catch(e){}
-        if (!base || typeof fetch !== 'function'){ histSyncedOnce = true; return; }
+        if (!base || typeof fetch !== 'function'){ histSyncedOnce = true; histCacheVerified = true; return; }
+        if (histReconcileBusy) return;
+        histReconcileBusy = true;
         var url = base.replace(/\/+$/, '') + '/matchHistory.json?shallow=true';
         fetch(url).then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(keys){
           histSyncedOnce = true;
           histSeq++;
-          if (!keys || typeof keys !== 'object'){ try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} return; }
+          if (!keys || typeof keys !== 'object'){
+            /* The key read could not answer: nothing is dropped
+               and nothing is promoted — the window listeners stay
+               the source of truth, and the cache stands as the
+               fallback copy (v381). */
+            histCacheVerified = true;
+            histReconcileBusy = false;
+            try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){}
+            return;
+          }
           histServerKeyCount = Object.keys(keys).length;   /* v379: sizes the Load older matches button */
           histServerKeys = keys;
           var changed = false;
+          /* Server holds it, no tombstone names it: a cached copy
+             is CONFIRMED from the cache — verified against the
+             server's own key set, with no re-download (v381). */
+          Object.keys(HIST).forEach(function(id){
+            if (keys[id] && !isHistGone(id) && !histDeleted[id] && !histConfirmed[id]){ histConfirmed[id] = true; changed = true; }
+          });
+          /* Confirmed before but gone from the server's keys:
+             deleted while this device was away — dropped here
+             too, cache and all. */
           Object.keys(HIST).forEach(function(id){
             if (histConfirmed[id] && !keys[id] && !histDeleted[id]){ delete HIST[id]; delete histConfirmed[id]; changed = true; }
           });
-          if (changed){ saveHistLocal(); try { renderHistory(); } catch(e){} }
-          /* v320: reconciliation completing is the moment the book
-             is known — the home Profile card settles with it (its
-             '…' state resolves) even when nothing was dropped. */
+          if (changed) saveHistLocal();
+          /* The server holds entries this device has never
+             cached (filed while it was away — or a first-ever
+             run): each is fetched ONCE, singly, and joins the
+             cache. When a great many are missing (a fresh
+             device), one full read is cheaper than dozens of
+             single reads — it lands through the same
+             authoritative merge and completes the book at once. */
+          var missing = Object.keys(keys).filter(function(id){ return !HIST[id] && !isHistGone(id) && !histDeleted[id]; });
+          function verified(){
+            histCacheVerified = true;
+            histReconcileBusy = false;
+            saveHistLocal();
+            try { renderHistory(); } catch(e){}
+            /* v320: reconciliation completing is the moment the
+               book is known — the home Profile card settles with
+               it (its '…' state resolves) even when nothing was
+               dropped. */
+            try { renderLiveHome(); } catch(e){}
+          }
+          if (!missing.length){ verified(); return; }
+          if (missing.length > 3 && fbHistRef){
+            fbHistRef.once('value').then(function(snap){
+              noteDownload('matchHistory', snap.val());
+              mergeRemoteHistory(snap.val());
+              histFullLoaded = true;
+              verified();
+            }).catch(function(){ verified(); });
+            return;
+          }
+          var left = missing.length;
+          missing.forEach(function(id){
+            if (!fbHistRef){ if (--left <= 0) verified(); return; }
+            fbHistRef.child(id).once('value').then(function(snap){
+              var v = snap.val();
+              if (v && typeof v === 'object'){ noteDownload('matchHistory', v); histChildUpsert(id, v); }
+              if (--left <= 0) verified();
+            }).catch(function(){ if (--left <= 0) verified(); });
+          });
+        }).catch(function(){
+          histSyncedOnce = true;
+          histCacheVerified = true;
+          histReconcileBusy = false;
           try { renderLiveHome(); } catch(e){}
-        }).catch(function(){ histSyncedOnce = true; try { renderLiveHome(); } catch(e){} });
+        });
+      }
+      /* One History entry, re-read singly from the server
+         (v381): opening a match from History refreshes its ONE
+         entry — never the whole book — so a match edited on
+         another device is never shown, or edited further, from
+         a stale cached copy; the fresh copy replaces the cache
+         through the normal upsert. A match the server no longer
+         holds leaves the book through the normal removal path. */
+      function refreshHistEntryFromServer(id){
+        id = String(id);
+        if (!fbHistRef || isHistGone(id)) return;
+        fbHistRef.child(id).once('value').then(function(snap){
+          var v = snap.val();
+          if (v && typeof v === 'object'){
+            noteDownload('matchHistory', v);
+            histChildUpsert(id, v);
+            if (typeof archiveView !== 'undefined' && archiveView && archiveView.id === id && HIST[id]){
+              archiveView.entry = HIST[id];
+              archiveView.state = archiveDisplayState(HIST[id]);
+              try { renderArchiveScoreboard(); } catch(e){}
+            }
+          } else if (histConfirmed[id]){
+            histChildRemoved(id);
+          }
+        }).catch(function(){});
       }
       /* ---------- authoritative refresh ----------
          Firebase is the truth on every open AND on every return to
@@ -23226,7 +23371,7 @@
              alongside it; once the full book has been loaded on
              demand, the authoritative full merge runs as before. */
           histFbError = '';
-          if (histFullLoaded){
+          if (histFullLoaded && histQueryFull){
             fbHistRef.once('value').then(function(snap){ noteDownload('matchHistory', snap.val()); mergeRemoteHistory(snap.val()); }).catch(function(){});
           } else {
             fbHistRef.orderByKey().limitToLast(HIST_WINDOW).once('value').then(function(snap){
@@ -25872,6 +26017,11 @@
         if (id.indexOf('live:') === 0){ closePlayerProfile(); archiveView = null; setView('scoreboard'); return; }
         var e = HIST[id];
         if (!e) return;
+        /* v381: the cached copy opens at once, and its ONE entry
+           is re-read from the server in the background — if it
+           changed on another device, the fresh copy replaces
+           what is on screen (refreshHistEntryFromServer). */
+        try { refreshHistEntryFromServer(id); } catch(err){}
         closePlayerProfile();
         closeHistoryMatch();
         var ret = (currentViewName && currentViewName !== 'scoreboard') ? currentViewName : (archiveView ? archiveView.returnView : 'history');
@@ -36521,17 +36671,22 @@
         /* The six date fields become dd/mm/yyyy entry fields (see
            setupDateFields) before anything reads or writes them. */
         try { setupDateFields(); } catch(e){}
-        /* Viewer sessions are SERVER-ONLY: a session that arrives
-           through the viewer link (or on a device remembered as a
-           viewer, without the control link) never loads ANY
-           on-device backup — not the match backup, not the history
-           backup. Everything a viewer sees (Live Matches, the
-           Public Scoreboard, the tournament viewer, History) is
-           filled only by what Firebase sends, so nothing stored in
-           the phone's memory can ever be shown on the viewer end —
-           including a match that has since been deleted. The
-           control side keeps its backup restore exactly as before:
-           refreshing the scorer's page brings the score back. */
+        /* Viewer sessions are SERVER-ONLY for live data: a session
+           that arrives through the viewer link (or on a device
+           remembered as a viewer, without the control link) never
+           loads the LIVE-match backup — Live Matches, the Public
+           Scoreboard and the tournament viewer are filled only by
+           what Firebase sends, so a stored live state can never be
+           shown on the viewer end, including a match that has
+           since been deleted. The one exception (v381, the
+           owner's cache system) is the permanent History book: it
+           loads from the device cache in every session and is
+           verified against the server's key set at connect —
+           entries the server no longer holds are dropped before
+           any statistic uses the book, so a deleted match still
+           never shows. The control side keeps its backup restore
+           exactly as before: refreshing the scorer's page brings
+           the score back. */
         var qEarly = '';
         try { qEarly = (location.search||'') + ' ' + (location.hash||''); } catch(e){}
         var earlyControl = qEarly.indexOf('view=control')>-1 || qEarly.indexOf('view=scorer')>-1 || qEarly.indexOf('#control')>-1 || qEarly.indexOf('#scorer')>-1 || qEarly.indexOf('control=1')>-1;
@@ -36543,9 +36698,18 @@
            a newer match already in the database is adopted over it. */
         /* The permanent history's on-device backup loads first too —
            past matches are on the record even before Firebase answers.
-           (Both loads are skipped entirely for viewer sessions — see
-           the server-only rule above.) */
-        if (!pureViewerSession){ try { loadHistLocal(); } catch(e){} try { migrateTeamIds(); } catch(e){} try { repairMatchAttribution(); } catch(e){} }
+           (The history load runs for viewer sessions too — v381,
+           see the cache note at loadHistLocal's call below; only
+           the live-match backup is viewer-skipped.) */
+        /* v381: the History cache loads in EVERY session, viewer
+           sessions included — History matches live in the phone's
+           cache alongside the server (the owner's cache system),
+           verified against the server at connect before any
+           statistic uses them (see reconcileHistoryKeys). The
+           LIVE-match backup below stays skipped for viewers: live
+           surfaces remain server-only, exactly as before. */
+        try { loadHistLocal(); } catch(e){}
+        if (!pureViewerSession){ try { migrateTeamIds(); } catch(e){} try { repairMatchAttribution(); } catch(e){} }
         var backup = pureViewerSession ? null : loadLocalBackup();
         if (backup){
           S = backup;
