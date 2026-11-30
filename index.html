@@ -397,6 +397,14 @@
       .owner-note{display:none;background:#fdf0d5;border:1px solid #eec27a;color:#7a4d05;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:600;margin-bottom:10px}
       @media (prefers-color-scheme: dark){.owner-note{background:#3a2c10;color:#f5c877;border-color:#6b5518}}
       .owner-note.show{display:block}
+      /* View-only timer (v372): the pad's lock banner keeps its
+         reason on the left; the right side carries how long the pad
+         has been in View Only Mode (ticking) and the short cause. */
+      #ownerLockNote.show{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #ownerLockNote .lock-msg{flex:1 1 auto;min-width:0}
+      #ownerLockNote .lock-side{flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:1px;text-align:right}
+      #ownerLockNote .lock-timer{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+      #ownerLockNote .lock-reason{font-size:11px;font-weight:600;opacity:.85}
       .tn-lock-banner{display:none;background:#fdf0d5;border:1px solid #eec27a;color:#7a4d05;border-radius:10px;padding:10px 13px;font-size:14px;font-weight:600;margin-bottom:12px}
       @media (prefers-color-scheme: dark){.tn-lock-banner{background:#3a2c10;color:#f5c877;border-color:#6b5518}}
       .tn-lock-banner.show{display:block}
@@ -3166,6 +3174,19 @@
       .om-live-status[hidden]{display:none}
       .om-live-score{font-weight:700;font-size:16px}
       .om-live-sess{color:var(--muted);font-size:14px;margin-top:4px}
+      /* Lock diagnostic (v373): when the Open Match status line
+         carries a lock warning (lock off / waiting for sign-in /
+         held by another scorer), it renders as this left-aligned
+         amber box instead of the plain centred line — the warning
+         on the left, a ticking timer on the right showing how
+         long this state has lasted, and the detailed cause under
+         it, so the problem can be pinpointed from a screenshot. */
+      .om-lock-diag{background:#fdf0d5;border:1px solid #eec27a;color:#7a4d05;border-radius:10px;padding:9px 12px;margin-top:8px;text-align:left}
+      @media (prefers-color-scheme: dark){.om-lock-diag{background:#3a2c10;color:#f5c877;border-color:#6b5518}}
+      .om-lock-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+      .om-lock-msg{flex:1 1 auto;min-width:0;font-size:14px;font-weight:600;line-height:1.4}
+      .om-lock-timer{flex:0 0 auto;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+      .om-lock-cause{font-size:12.5px;font-weight:500;line-height:1.45;margin-top:5px;opacity:.92}
       #view-openmatch .om-card input:disabled{opacity:.55}
       #view-openmatch .om-circle:disabled{cursor:default}
       #view-openmatch .om-circle:disabled:active{transform:none}
@@ -5350,7 +5371,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v371';
+      var APP_VERSION = 'v373';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -5833,6 +5854,13 @@
            same tick: plain "Connecting…" at first, the named-stage
            stuck variant with Retry once it runs long (v325). */
         try { renderSyncGate(); } catch(e){}
+        /* The View-only banner's timer + cause tick on the same
+           second, so the elapsed readout and the session holder's
+           heartbeat age stay live between renders (v372). */
+        try { tickLockTimer(); } catch(e){}
+        /* The Open Match lock diagnostic's timer + cause tick on
+           the same second (v373). */
+        try { tickOmLockTimer(); } catch(e){}
         /* While the first connection is still being attempted, the
            pill itself carries the current stage, so "Connecting…"
            visibly shows WHAT it is doing (v237; per-stage label
@@ -6076,6 +6104,7 @@
       var fbSessionMap = {};      /* matchId (string) -> { uid, email, name, at } */
       var fbSessionDenied = false; /* matchSessions refused by the Rules — the session lock is not in force */
       var fbSessionNeedsAuth = false; /* matchSessions refused only because this device is not signed in yet — NOT a Rules problem (v325) */
+      var fbSessionError = ''; /* the server's own words for the last matchSessions refusal (v373) — shown as the cause on the Open Match page so a screenshot carries the real reason, not just the flags */
       var SESSION_STALE_MS = 90000; /* a claim with no heartbeat for 90 s is abandoned (v370) */
       var SESSION_BEAT_MS = 25000;  /* the holder refreshes `at` every 25 s (v370) */
       function matchSession(id){
@@ -6107,7 +6136,7 @@
         if (!fbApp || id == null) return;
         try {
           fbApp.database().ref('matchSessions').child(String(id)).set(val).catch(function(err){
-            if (err && /permission/i.test(err.message || '')){ if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true; }
+            if (err && /permission/i.test(err.message || '')){ fbSessionError = err.message || String(err); if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true; try { if (typeof currentViewName !== 'undefined' && currentViewName === 'openmatch' && typeof om !== 'undefined' && om.liveId) lmRenderLiveStatus(); } catch(e){} }
           });
         } catch(e){}
         /* This device's own map follows its own write at once, so
@@ -6131,6 +6160,7 @@
             if (fbSessionRef !== myRef) return;
             fbSessionDenied = false;
             fbSessionNeedsAuth = false;
+            fbSessionError = '';
             fbLastSnapAt = Date.now();
             fbSessionMap = snap.val() || {};
             try { applyOwnerLocks(); } catch(e){}
@@ -6144,9 +6174,10 @@
                every signed-out / still-signing-in device and hid
                the real reason (v325). The sign-in handler re-attaches
                this listener, and its first answer clears the flag. */
+            fbSessionError = (err && (err.message || err.code)) ? String(err.message || err.code) : String(err || 'Permission denied');
             if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true;
           });
-        } catch(e){ fbSessionRef = null; if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true; }
+        } catch(e){ fbSessionRef = null; fbSessionError = (e && e.message) ? String(e.message) : String(e || ''); if (authUser) fbSessionDenied = true; else fbSessionNeedsAuth = true; }
       }
       function claimMatchSession(id){
         if (!authUser || id == null) return;
@@ -21254,6 +21285,50 @@
           toast('🔑 You are now the owner/admin of ' + claimed.join(' and ') + ' — only this Google account can score, edit or delete ' + (claimed.length > 1 ? 'them' : 'it') + '.');
         }
       }
+      /* ---------- View-only timer (v372) ----------
+         The right side of the pad's lock banner answers the two
+         questions the scorer asks while stuck: HOW LONG has this
+         pad been in View Only Mode, and WHY. lockSinceAt is stamped
+         when the pad enters the locked state and cleared when it
+         unlocks, so the readout is the length of the current
+         view-only stretch; the 1-second ticker below keeps it (and
+         the holder's heartbeat age) current between renders. */
+      var lockSinceAt = 0;
+      function lockElapsedText(){
+        var s = Math.max(0, Math.floor((Date.now() - (lockSinceAt || Date.now())) / 1000));
+        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+        var mm = (h > 0 && m < 10) ? '0' + m : '' + m;
+        var sss = ss < 10 ? '0' + ss : '' + ss;
+        return h > 0 ? (h + ':' + mm + ':' + sss) : (mm + ':' + sss);
+      }
+      /* The short cause shown under the timer — the same state
+         ownerLockMessage() reads, compressed to one line: whose
+         session holds the match (and how long since its last
+         heartbeat, so a claim counting down to the 90 s expiry is
+         visible), a sign-in that has not landed/restored yet, or
+         the owner-vs-signed-in account mismatch. */
+      function lockReasonShort(){
+        if (isViewerSession()) return 'Viewer link — always view-only';
+        if (!authUser && authRestorePending) return 'Sign-in restoring…';
+        var sess = (S && S.matchId != null) ? otherLiveSession(S.matchId) : null;
+        if (sess){
+          var base = 'Session held by ' + (sess.name || 'another scorer');
+          if (!authUser) base = 'Sign-in not restored — session held by ' + (sess.name || 'another scorer');
+          if (typeof sess.at === 'number' && sess.at){
+            base += ' · last heartbeat ' + Math.max(0, Math.round((Date.now() - sess.at) / 1000)) + 's ago';
+          }
+          return base;
+        }
+        if (!authUser) return 'Not signed in on this device';
+        var o = S.ownerUid || '';
+        if (!o) return 'No owner recorded yet';
+        return 'Owner is ' + (S.ownerName || 'another account') + ' · you are ' + authDisplayName();
+      }
+      function tickLockTimer(){
+        if (!lockSinceAt) return;
+        var t = $('lockTimer'); if (t) t.textContent = '⏱ ' + lockElapsedText();
+        var r = $('lockReason'); if (r) r.textContent = lockReasonShort();
+      }
       function ownerLockMessage(){
         if (!authUser && authRestorePending) return '⏳ <b>Signing you in…</b> — restoring your Google session on this device; your scoring access comes back on its own.';
         var sess = (S && S.matchId != null) ? otherLiveSession(S.matchId) : null;
@@ -21274,7 +21349,15 @@
         var locked = false;
         try { locked = liveMatchLocked(); } catch(e){}
         var note = $('ownerLockNote');
-        if (note){ note.classList.toggle('show', locked); if (locked) note.innerHTML = ownerLockMessage(); }
+        if (note){
+          note.classList.toggle('show', locked);
+          if (locked){
+            if (!lockSinceAt) lockSinceAt = Date.now();
+            note.innerHTML = '<span class="lock-msg">' + ownerLockMessage() + '</span>'
+              + '<span class="lock-side"><span class="lock-timer" id="lockTimer">⏱ ' + lockElapsedText() + '</span>'
+              + '<span class="lock-reason" id="lockReason">' + esc(lockReasonShort()) + '</span></span>';
+          } else lockSinceAt = 0;
+        }
         if (locked) setPadLocked(true);
         else if (fbReady || !fbConnecting) setPadLocked(false);
         var tnLocked = false;
@@ -34180,6 +34263,65 @@
           }, function(){});
         } catch(e){}
       }
+      /* ---------- Open Match lock diagnostic: cause + timer (v373) ----------
+         The circled warning on this page ("The one-scorer lock is
+         off…") used to say only THAT the lock was off. Now the
+         warning carries (1) a TIMER — how long the page has sat
+         in this exact lock state, stamped when the state starts
+         and reset when it changes — and (2) the CAUSE in plain
+         words, built from the same flags the warning reads plus
+         the server's own refusal text (fbSessionError), so a
+         screenshot of the page shows where the problem is:
+         Rules not published vs. sign-in not landed vs. another
+         scorer's live claim. The 1-second ticker keeps both
+         current between renders, and rebuilds the status line
+         the moment the underlying state changes. */
+      var omLockSinceAt = 0;   /* when the current Open Match lock state began */
+      var omLockKey = '';      /* 'denied' | 'needsauth' | 'held:<uid>' | '' (no warning state) */
+      function omLockElapsedText(){
+        var s = Math.max(0, Math.floor((Date.now() - (omLockSinceAt || Date.now())) / 1000));
+        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+        var mm = (h > 0 && m < 10) ? '0' + m : '' + m;
+        var sss = ss < 10 ? '0' + ss : '' + ss;
+        return h > 0 ? (h + ':' + mm + ':' + sss) : (mm + ':' + sss);
+      }
+      /* Which warning state the page is in right now, and why —
+         read from the live flags, never stored, so the cause can
+         never drift from the state it explains. */
+      function omLockState(){
+        if (fbSessionDenied){
+          return { key: 'denied', cause: 'Cause: this device IS signed in' + (authUser ? ' as ' + (authDisplayName() || 'a Google account') : '')
+            + ', but Firebase refused the matchSessions read/write'
+            + (fbSessionError ? ' — the server said: “' + fbSessionError + '”' : '')
+            + '. The published database Rules do not allow the matchSessions node yet, so no device can read or claim a scoring session and the lock has nothing to check against. It clears on its own once the updated Rules (Firebase Setup) are published and the server answers this page.' };
+        }
+        if (fbSessionNeedsAuth || !authUser){
+          if (authRestorePending){
+            return { key: 'needsauth', cause: 'Cause: your Google sign-in is still being restored on this device — there is no signed-in account yet, and matchSessions can only be read by a signed-in account, so the server refused the read'
+              + (fbSessionError ? ' — the server said: “' + fbSessionError + '”' : '')
+              + '. This is the Rules doing their job, not missing Rules; it clears by itself the moment sign-in lands.' };
+          }
+          return { key: 'needsauth', cause: 'Cause: no Google account is signed in on this device, and matchSessions can only be read by a signed-in account — the server refused the read for that reason'
+            + (fbSessionError ? ' — the server said: “' + fbSessionError + '”' : '')
+            + '. Sign in with Google on this device and the lock starts working.' };
+        }
+        var other = (typeof om !== 'undefined' && om.liveId) ? otherLiveSession(om.liveId) : null;
+        if (other){
+          var hb = (typeof other.at === 'number' && other.at) ? Math.max(0, Math.round((Date.now() - other.at) / 1000)) : null;
+          return { key: 'held:' + other.uid, cause: 'Cause: a live scoring session for this match is held by ' + (other.name || 'another scorer')
+            + (hb != null ? ' — last heartbeat ' + hb + 's ago' : '')
+            + '. Their app refreshes the claim every 25s while it is open; if it closes without SAVE, the claim counts as abandoned 90s after the last heartbeat and scoring opens here on its own.' };
+        }
+        return null;
+      }
+      function tickOmLockTimer(){
+        if (!omLockKey) return;
+        var st = omLockState();
+        var nowKey = st ? st.key : '';
+        if (nowKey !== omLockKey){ try { lmRenderLiveStatus(); } catch(e){} return; }
+        var t = $('omLockTimer'); if (t) t.textContent = '⏱ ' + omLockElapsedText();
+        var c = $('omLockCause'); if (c && st) c.textContent = st.cause;
+      }
       /* The status line under the buttons: the match as it stands
          (both innings, exactly as the Resume Scoring boxes show
          it) and who holds its scoring right now. Refreshed by the
@@ -34188,7 +34330,7 @@
       function lmRenderLiveStatus(){
         var st = $('omLiveStatus'); if (!st || !om.liveId) return;
         var found = livePageSlice(om.liveId);
-        if (!found){ st.innerHTML = '<div class="om-live-sess">This match is no longer in progress.</div>'; return; }
+        if (!found){ omLockKey = ''; omLockSinceAt = 0; st.innerHTML = '<div class="om-live-sess">This match is no longer in progress.</div>'; return; }
         var sl = found.slice;
         lmSliceCache = sl;
         var line = '';
@@ -34204,8 +34346,24 @@
         else if (sessOther) sTxt = '🔒 ' + (sessOther.name || 'Another scorer') + ' is scoring this match right now.';
         else if (sess && sess.uid === currentUid()) sTxt = 'You are scoring this match — tap SAVE to hand scoring over.';
         else sTxt = 'Nobody is scoring this match right now.';
-        st.innerHTML = '<div class="om-live-score">' + esc((sl.teamA || 'Team 1') + ' vs ' + (sl.teamB || 'Team 2') + (line ? ' — ' + line : '') + ' • ' + when) + '</div>'
-          + '<div class="om-live-sess">' + esc(sTxt) + '</div>';
+        /* v373: a lock warning state (lock off / waiting for
+           sign-in / held by another scorer) renders as the
+           diagnostic box — warning + ticking timer + cause —
+           instead of the plain line; any other state clears the
+           timer. The stamp survives re-renders while the state
+           is unchanged, so the timer measures the whole stretch. */
+        var lk = omLockState();
+        var scoreHtml = '<div class="om-live-score">' + esc((sl.teamA || 'Team 1') + ' vs ' + (sl.teamB || 'Team 2') + (line ? ' — ' + line : '') + ' • ' + when) + '</div>';
+        if (lk){
+          if (omLockKey !== lk.key){ omLockKey = lk.key; omLockSinceAt = Date.now(); }
+          st.innerHTML = scoreHtml
+            + '<div class="om-lock-diag"><div class="om-lock-top"><span class="om-lock-msg">' + esc(sTxt) + '</span>'
+            + '<span class="om-lock-timer" id="omLockTimer">⏱ ' + omLockElapsedText() + '</span></div>'
+            + '<div class="om-lock-cause" id="omLockCause">' + esc(lk.cause) + '</div></div>';
+        } else {
+          omLockKey = ''; omLockSinceAt = 0;
+          st.innerHTML = scoreHtml + '<div class="om-live-sess">' + esc(sTxt) + '</div>';
+        }
         var sc = $('omScorer');
         if (sc) sc.disabled = !lmCanEditScorer(sl);
       }
