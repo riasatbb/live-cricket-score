@@ -622,18 +622,25 @@
       .ov-balls.xs .ov-ball{font-size:16px}
       .ov-balls.xs .ov-ball .ring{width:11px;height:11px;border-width:2px}
       /* ---------- overlay event animations ----------
-         A broadcast celebration in the bar's own violet / indigo
-         family: a full-width deep-indigo strip sweeps over the
-         score bar with one huge bold italic word — FOUR, SIX or
-         WICKET (SIX is styled exactly like FOUR) — in white with
-         a violet outline, flanked by yellow lightning bolts at
-         both ends. No tournament fours / sixes counter: the user
-         explicitly does not want one. FREE HIT, HAT-TRICK and the
-         FIFTY / CENTURY / 5-WICKET milestones ride the same strip.
+         Two broadcast celebrations in the bar's own violet /
+         indigo family. FOUR, SIX and WICKET (v366, the user's
+         broadcast video) share ONE style: the score bar itself
+         turns into a violet reel strip — the grey flag end-caps
+         stay at both ends — filled edge to edge with the word
+         repeated in bold condensed caps, alternating bright cyan
+         and white, every repeat a slot-machine reel rolling
+         vertically (staggered across the strip, so whole words
+         and half words pass together), with a light streak
+         sweeping across twice before the strip lifts (~3.2s).
+         No sub-line and no tournament fours / sixes counter: the
+         user explicitly does not want one. FREE HIT, HAT-TRICK
+         and the FIFTY / CENTURY / 5-WICKET milestones keep the
+         older strip: one huge bold italic word in white with a
+         violet outline, flanked by yellow lightning bolts.
          It is injected by detectOverlayFx() only when the ball
          record actually grows, so opening the overlay mid-match
          never replays old events, and it removes itself after one
-         pass (~2.8s). */
+         pass. */
       .ov-fx{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;animation:ovFxPop 2.8s cubic-bezier(.2,.9,.25,1) forwards}
       .ov-fx .fx-strip{display:flex;align-items:center;justify-content:center;gap:26px;width:100%;background:linear-gradient(180deg,#2a1065,#150847);padding:14px 30px 17px;box-shadow:0 16px 38px rgba(0,0,0,.5),inset 0 3px 0 #ffe93c,inset 0 -3px 0 #ffe93c;clip-path:polygon(0 0,100% 0,99.2% 50%,100% 100%,0 100%,.8% 50%)}
       .ov-fx .fx-bolt{flex:none;width:44px;height:76px;fill:#ffd83d;filter:drop-shadow(0 0 10px rgba(255,216,61,.65));animation:fxBoltFlicker .5s steps(2) 4}
@@ -644,6 +651,30 @@
       @keyframes ovFxPop{0%{opacity:0;transform:translateY(-50%) scale(.65) skewX(-6deg)}10%{opacity:1;transform:translateY(-50%) scale(1.05) skewX(-2deg)}18%{transform:translateY(-50%) scale(1) skewX(0)}82%{opacity:1;transform:translateY(-50%) scale(1)}100%{opacity:0;transform:translateY(-56%) scale(.97)}}
       @keyframes fxBoltFlicker{0%,100%{opacity:1}50%{opacity:.35}}
       @media (prefers-reduced-motion: reduce){.ov-fx{animation:ovFxFade 2.8s ease forwards}.ov-fx .fx-bolt{animation:none}@keyframes ovFxFade{0%{opacity:0}15%{opacity:1}82%{opacity:1}100%{opacity:0}}}
+      /* The FOUR / SIX / WICKET reel strip (v366, the user's
+         video): inset by the flag caps' share of the bar (50 of
+         1240 design units each side, so the caps stay visible,
+         as in the video), the bar's own violet gradient with its
+         corner glows, and a row of reel windows. Each window
+         clips one column of the word stacked eight high; the
+         column rolls up one full loop (translateY -50% of eight
+         rows = four rows) linearly forever, its start offset
+         staggered per reel in showOverlayFx, so the strip reads
+         as one rolling broadcast ticker. The window (112px)
+         shows a whole word plus the halves rolling past its top
+         and bottom edges, exactly as the video's strip does. */
+      .ov-fx.reel{left:4.03%;right:4.03%;animation:ovFxReel 3.2s ease forwards}
+      .ov-fx .fx-reelbar{position:relative;display:flex;width:100%;height:112px;overflow:hidden;background:linear-gradient(90deg,#4a00b4 0%,#2c009c 42%,#1a005f 72%,#3a07a8 100%);border-radius:8px;box-shadow:0 16px 38px rgba(0,0,0,.5)}
+      .ov-fx .fx-reelbar::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 30% 95% at 96% 118%,rgba(255,64,190,.34),transparent 60%),radial-gradient(ellipse 26% 85% at 3% -25%,rgba(64,200,255,.26),transparent 60%);pointer-events:none}
+      .ov-fx .fx-reel{position:relative;flex:none;height:112px;overflow:hidden;padding:0 17px}
+      .ov-fx .fx-reelcol{display:flex;flex-direction:column;will-change:transform;animation:fxReelRoll 1.7s linear infinite}
+      .ov-fx .fx-rw{display:block;height:84px;font-family:"Barlow Condensed",sans-serif;font-size:76px;font-weight:700;line-height:84px;letter-spacing:.03em;color:#2fe8e0;text-transform:uppercase;white-space:nowrap}
+      .ov-fx .fx-reel.w .fx-rw{color:#fff}
+      .ov-fx .fx-sweep{position:absolute;top:-12%;bottom:-12%;left:-14%;width:13%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.38) 42%,rgba(255,79,216,.32) 58%,transparent);transform:skewX(-14deg);animation:fxSweep 1.1s ease-in-out .8s 2 both;pointer-events:none}
+      @keyframes ovFxReel{0%{opacity:0;transform:translateY(-50%) scale(.97)}5%{opacity:1;transform:translateY(-50%) scale(1)}88%{opacity:1;transform:translateY(-50%) scale(1)}100%{opacity:0;transform:translateY(-50%) scale(.99)}}
+      @keyframes fxReelRoll{from{transform:translateY(0)}to{transform:translateY(-50%)}}
+      @keyframes fxSweep{from{left:-14%}to{left:101%}}
+      @media (prefers-reduced-motion: reduce){.ov-fx.reel{animation:ovFxFade 3.2s ease forwards}.ov-fx .fx-reelcol{animation:none}.ov-fx .fx-sweep{display:none}}
       /* ---------- overlay full scorecard panel ----------
          Shown under the bar at the end of an over (automatic,
          S.ovCardAuto), at the innings break and after the match,
@@ -5286,7 +5317,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v365';
+      var APP_VERSION = 'v366';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -30779,6 +30810,30 @@
         var fit = main.querySelector('.ov-fit'); if (!fit) return;
         var old = fit.querySelector('.ov-fx'); if (old) old.remove();
         var fx = document.createElement('div');
+        /* FOUR, SIX and WICKET share the reel strip of the
+           user's broadcast video (v366): the word repeated
+           across the bar in alternating cyan and white, each
+           repeat a column of eight rolling vertically with a
+           staggered start, plus the light sweep. Enough reels
+           are generated to fill the widest OBS canvas; the
+           strip's overflow clips the rest. No name sub-line —
+           the video's strip carries the word alone. */
+        if (cls === 'wicket' || cls === 'four' || cls === 'six'){
+          fx.className = 'ov-fx reel ' + cls;
+          var word = esc(txt);
+          var col = '';
+          for (var r = 0; r < 8; r++) col += '<span class="fx-rw">' + word + '</span>';
+          var reelW = txt.length * 34 + 34;
+          var count = Math.min(30, Math.ceil(2500 / reelW) + 2);
+          var reels = '';
+          for (var i = 0; i < count; i++){
+            reels += '<span class="fx-reel' + (i % 2 ? ' w' : '') + '"><span class="fx-reelcol" style="animation-delay:-' + (i * 0.13).toFixed(2) + 's">' + col + '</span></span>';
+          }
+          fx.innerHTML = '<span class="fx-reelbar">' + reels + '<span class="fx-sweep"></span></span>';
+          fit.appendChild(fx);
+          setTimeout(function(){ try { fx.remove(); } catch(e){} }, 3250);
+          return;
+        }
         fx.className = 'ov-fx ' + cls;
         var fxBolt = '<svg class="fx-bolt" viewBox="0 0 24 48" aria-hidden="true"><path d="M13.5 0 L2 27 L9.5 27 L6 48 L22 19 L14 19 Z"/></svg>';
         fx.innerHTML = '<span class="fx-strip">' + fxBolt + '<span class="fx-txt">' + esc(txt) + '</span>' + fxBolt + '</span>' + (sub ? '<span class="fx-sub">' + esc(sub) + '</span>' : '');
