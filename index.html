@@ -5350,7 +5350,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v369';
+      var APP_VERSION = 'v371';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6057,19 +6057,51 @@
          matchSessions node yet, reads / writes are refused,
          fbSessionDenied latches, the map stays empty and scoring
          behaves exactly as before (no lock) until the updated
-         Rules from Firebase Setup are published. */
+         Rules from Firebase Setup are published.
+         EXPIRY (v370): a claim is a LEASE, not a deed. While the
+         holder's pad is open their device refreshes the record's
+         `at` every 25 s (the heartbeat below); a record whose
+         `at` is more than SESSION_STALE_MS old is ABANDONED —
+         its holder's app is gone (closed without SAVE, crashed,
+         or lost its sign-in) — and every lock check treats it as
+         no session at all, so the match's entitled accounts can
+         claim it and score. Before v370 the record never expired
+         and nothing refreshed `at`: closing the app without SAVE
+         left the scorer's own claim standing forever, and on the
+         next launch — before sign-in restored, or under any uid
+         mismatch — the pad read that stale claim as "another
+         scorer" and stayed View-only for the very person who had
+         been scoring. That was the lock trapping its own holder. */
       var fbSessionRef = null;    /* the matchSessions node (v298) */
       var fbSessionMap = {};      /* matchId (string) -> { uid, email, name, at } */
       var fbSessionDenied = false; /* matchSessions refused by the Rules — the session lock is not in force */
       var fbSessionNeedsAuth = false; /* matchSessions refused only because this device is not signed in yet — NOT a Rules problem (v325) */
+      var SESSION_STALE_MS = 90000; /* a claim with no heartbeat for 90 s is abandoned (v370) */
+      var SESSION_BEAT_MS = 25000;  /* the holder refreshes `at` every 25 s (v370) */
       function matchSession(id){
         if (id == null) return null;
         var s = fbSessionMap[String(id)];
         return (s && s.uid) ? s : null;
       }
-      function sessionHeldByOther(id){
+      function sessionStale(s){
+        if (!s) return true;
+        if (typeof s.at !== 'number' || !s.at) return true; /* no heartbeat stamp — cannot prove the holder is alive */
+        return (Date.now() - s.at) > SESSION_STALE_MS;
+      }
+      /* The session that actually locks a match (v370): a claim
+         held by ANOTHER account and still heartbeating. One's own
+         claim is never "the other scorer", and an abandoned claim
+         locks nobody. Every "held by other" gate goes through
+         this — never through matchSession() directly. */
+      function otherLiveSession(id){
         var s = matchSession(id);
-        return !!(s && s.uid !== currentUid());
+        if (!s) return null;
+        if (s.uid === currentUid()) return null;
+        if (sessionStale(s)) return null;
+        return s;
+      }
+      function sessionHeldByOther(id){
+        return !!otherLiveSession(id);
       }
       function writeMatchSession(id, val){
         if (!fbApp || id == null) return;
@@ -6090,6 +6122,7 @@
          too early must not latch the no-lock fallback forever. */
       function attachSessionListener(){
         if (!fbApp) return;
+        startSessionWatch(); /* v370: clock-driven expiry checks while waiting on a claim */
         try {
           if (fbSessionRef){ try { fbSessionRef.off(); } catch(e){} }
           fbSessionRef = fbApp.database().ref('matchSessions');
@@ -6122,8 +6155,167 @@
            keeps only its one-way hash), while a scorer's name is
            already public as the match's ownerName. */
         writeMatchSession(id, { uid: currentUid(), name: authUser.displayName || '', at: Date.now() });
+        armSessionAutoRelease(id); /* v371: the server releases this claim itself if this device's connection drops (auto-save on close) */
+        startSessionHeartbeat(id);
       }
-      function releaseMatchSession(id){ writeMatchSession(id, null); }
+      function releaseMatchSession(id){
+        disarmSessionAutoRelease(id); /* v371: a handed-over claim must not be "released" again by a later disconnect */
+        writeMatchSession(id, null);
+        if (fbSessionBeatId != null && String(id) === String(fbSessionBeatId)) stopSessionHeartbeat();
+      }
+      /* The heartbeat (v370): while this device holds a claim,
+         refresh its `at` every SESSION_BEAT_MS so the claim stays
+         alive exactly as long as the holder's app does. The beat
+         stops itself the moment the record no longer shows this
+         account as the holder — handed over, taken over, finished,
+         or the listener echoing someone else's claim — so a stale
+         beat can never resurrect a claim that was given up. The
+         same timer also re-runs the lock checks for whoever is
+         WAITING on a claim: expiry is a function of the clock,
+         not of a data change, so without a tick a pad locked by a
+         claim that quietly goes stale on the server would stay
+         painted locked until the next unrelated update. */
+      var fbSessionBeatId = null;   /* the matchId this device is heartbeating for (v370) */
+      var fbSessionBeatTimer = null;
+      function startSessionHeartbeat(id){
+        fbSessionBeatId = id;
+        if (fbSessionBeatTimer) return;
+        fbSessionBeatTimer = setInterval(sessionBeatTick, SESSION_BEAT_MS);
+      }
+      function stopSessionHeartbeat(){
+        fbSessionBeatId = null;
+        if (fbSessionBeatTimer){ clearInterval(fbSessionBeatTimer); fbSessionBeatTimer = null; }
+      }
+      function sessionBeatTick(){
+        if (fbSessionBeatId != null && authUser){
+          var s = matchSession(fbSessionBeatId);
+          if (s && s.uid === currentUid()){
+            writeMatchSession(fbSessionBeatId, { uid: currentUid(), name: authUser.displayName || s.name || '', at: Date.now() });
+          } else {
+            stopSessionHeartbeat();
+          }
+        }
+        try { applyOwnerLocks(); } catch(e){}
+        if (typeof currentViewName !== 'undefined' && currentViewName === 'openmatch' && typeof om !== 'undefined' && om.liveId){ try { lmRenderLiveStatus(); } catch(e){} }
+      }
+      /* The waiting side's tick (v370): a device holding NO claim
+         still needs the clock-driven re-check above — e.g. it is
+         staring at a pad locked by a claim whose holder just
+         closed their app. One quiet 30 s timer, started with the
+         session listener, covers it; it does nothing unless a
+         session record exists to expire. */
+      var fbSessionWatchTimer = null;
+      function startSessionWatch(){
+        if (fbSessionWatchTimer) return;
+        fbSessionWatchTimer = setInterval(function(){
+          if (fbSessionBeatTimer) return; /* the holder's beat already ticks the checks */
+          if (!Object.keys(fbSessionMap).length) return;
+          sessionBeatTick();
+        }, 30000);
+      }
+      /* ---------- auto-save on close (v371) ----------
+         The owner's rule: closing the app without SAVE must
+         save by itself, so the SAVE dance stops being a trap.
+         SAVE did three things, and closing now does all three:
+         (1) THE SCORE: every ball already rides commit() to the
+         local backup and to Firebase the moment it is scored,
+         but a close can land between Firebase connecting and
+         the first push, or with a finish / history write still
+         queued — so the close handlers below flush everything
+         one last time: the local backup (synchronous, always
+         lands), the History store, any queued history writes,
+         and a final push. Work Firebase never received stays
+         marked as this session's own (fbLocalDirty) in the
+         backup and re-syncs on the next launch, as before.
+         (2) THE SCORER FIELD: a designated scorer typed on the
+         Open Match page but never SAVEd is landed exactly as
+         SAVE would land it — a mistyped address is the one
+         thing not auto-saved, since SAVE itself refuses it.
+         (3) THE HAND-OVER: SAVE released the holder's scoring
+         session; closing releases this device's own claims the
+         same way, so the match's other entitled account can
+         score at once — no View-only wait, not even the v370
+         lease's 90 s. The release does not depend on the
+         pagehide writes landing: claiming a session also arms
+         a server-side onDisconnect release, so the moment this
+         device's connection drops — app closed, swiped away,
+         crashed, network gone — the server removes the claim
+         itself. A claim released by SAVE cancels the armed
+         release; a reconnect re-arms it for a claim this device
+         still holds. The lock itself is untouched: a claim
+         whose holder is genuinely still connected still locks
+         every other account exactly as before. */
+      var fbSessionOdId = null;   /* matchId whose onDisconnect release is armed (v371) */
+      function sessionRef(id){ return fbApp ? fbApp.database().ref('matchSessions').child(String(id)) : null; }
+      function armSessionAutoRelease(id){
+        if (!fbApp || id == null) return;
+        try { sessionRef(id).onDisconnect().remove().catch(function(){}); fbSessionOdId = String(id); } catch(e){}
+      }
+      function disarmSessionAutoRelease(id){
+        if (!fbApp || id == null) return;
+        if (fbSessionOdId != null && String(id) !== fbSessionOdId) return;
+        try { sessionRef(id).onDisconnect().cancel().catch(function(){}); } catch(e){}
+        if (fbSessionOdId != null && String(id) === fbSessionOdId) fbSessionOdId = null;
+      }
+      /* The Open Match page's unsaved scorer, landed silently
+         exactly as SAVE lands it (v371) — lmSave is the
+         interactive version, with its messages. */
+      function omAutoSaveScorer(){
+        if (typeof om === 'undefined' || !om || !om.liveId) return;
+        if (typeof currentViewName === 'undefined' || currentViewName !== 'openmatch') return;
+        var sc = $('omScorer'); if (!sc || sc.disabled) return;
+        var found = livePageSlice(String(om.liveId)); if (!found) return;
+        if (!lmCanEditScorer(found.slice)) return;
+        var email = (sc.value || '').trim().toLowerCase();
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return; /* SAVE refuses a mistyped address too — leave it for the scorer to fix */
+        var newHash = email ? hashEmail(email) : '';
+        if (newHash === (found.slice.scorerEmailHash || '')) return;
+        lmApplyScorerChange(found, email, newHash);
+      }
+      var autoSaveOnCloseDone = false;
+      function autoSaveFlush(){
+        try { saveLocalBackup(); } catch(e){}
+        try { saveHistLocal(); } catch(e){}
+        try { flushHistoryPending(); flushHistoryDeletes(); } catch(e){}
+        try { pushToFirebase(); } catch(e){}
+      }
+      function autoSaveOnClose(){
+        if (autoSaveOnCloseDone) return;
+        autoSaveOnCloseDone = true;
+        autoSaveFlush();
+        try { omAutoSaveScorer(); } catch(e){}
+        try {
+          var held = {};
+          if (fbSessionBeatId != null) held[String(fbSessionBeatId)] = true;
+          if (typeof S !== 'undefined' && S && S.matchId != null) held[String(S.matchId)] = true;
+          if (typeof om !== 'undefined' && om && om.liveId) held[String(om.liveId)] = true;
+          Object.keys(held).forEach(function(id){
+            var s = matchSession(id);
+            if (s && s.uid && s.uid === currentUid()) releaseMatchSession(id);
+          });
+        } catch(e){}
+      }
+      /* Hidden is a flush point only — the scorer may be right
+         back, so the session stays theirs; a real close fires
+         pagehide (and drops the socket, which fires the armed
+         onDisconnect release) and hands over there. */
+      document.addEventListener('visibilitychange', function(){ if (document.hidden) autoSaveFlush(); });
+      window.addEventListener('pagehide', autoSaveOnClose);
+      window.addEventListener('beforeunload', autoSaveOnClose);
+      /* A page restored from the back-forward cache was closed
+         once already (its auto-save ran): let it save again on
+         its next close, and if the scorer is back on the pad,
+         re-claim the session the close handed over. */
+      window.addEventListener('pageshow', function(ev){
+        if (!ev || !ev.persisted) return;
+        autoSaveOnCloseDone = false;
+        try {
+          if (authUser && typeof currentViewName !== 'undefined' && currentViewName === 'scorer'
+              && typeof S !== 'undefined' && S && S.matchId != null && !otherLiveSession(S.matchId)){
+            claimMatchSession(S.matchId);
+          }
+        } catch(e){}
+      });
       function slotRef(id){ return fbLiveRef ? fbLiveRef.child(String(id)) : null; }
       function noteLiveSig(){
         var parts = [];
@@ -20112,6 +20304,12 @@
                unchanged — so flush pending history on the
                connection signal itself, not only on snapshots. */
             if (snap && snap.val() === true){ try { flushHistoryPending(); flushHistoryDeletes(); scheduleHistoryRetry(); } catch(e){} }
+            /* (v371) The socket is (back) up: an onDisconnect
+               release armed before a drop has fired already, so
+               re-arm it for the claim this device still holds —
+               otherwise a scorer who survived one network blip
+               would close later with no auto-release armed. */
+            if (snap && snap.val() === true){ try { if (fbSessionBeatId != null){ var cs = matchSession(fbSessionBeatId); if (cs && cs.uid === currentUid()) armSessionAutoRelease(fbSessionBeatId); } } catch(e){} }
           });
         } catch(e){ fbConnRef = null; }
         /* The library node (v204): everything in the state that is
@@ -20986,8 +21184,8 @@
            this match's scoring session, no scoring-side action runs
            for anyone else — the Super Admin's takeover lives on
            the match's Open Match page (SAVE, then DO SCORING). */
-        var rsess = matchSession(S.matchId);
-        if (rsess && rsess.uid && rsess.uid !== currentUid()){
+        var rsess = otherLiveSession(S.matchId);
+        if (rsess){
           toast('🔒 ' + (rsess.name || 'Another scorer') + ' is scoring this match right now — scoring opens when they hand it over with Save.');
           return false;
         }
@@ -21058,8 +21256,8 @@
       }
       function ownerLockMessage(){
         if (!authUser && authRestorePending) return '⏳ <b>Signing you in…</b> — restoring your Google session on this device; your scoring access comes back on its own.';
-        var sess = (S && S.matchId != null) ? matchSession(S.matchId) : null;
-        if (sess && sess.uid && sess.uid !== currentUid()){
+        var sess = (S && S.matchId != null) ? otherLiveSession(S.matchId) : null;
+        if (sess){
           return '🔒 <b>' + esc(sess.name || 'Another scorer') + ' is scoring this match</b> — scoring opens when they hand it over with Save on the match\'s Open Match page.';
         }
         if (!authUser) return '🔑 <b>Not signed in on this device</b> — sign in with Google to score this match. If you already signed in and this stays, sign in again from the ⋮ menu.';
@@ -32966,8 +33164,8 @@
           toast('🔑 Sign in with Google to resume this match — the first account to sign in on the control side becomes its owner.');
           return;
         }
-        var rsessC = matchSession(id);
-        if (rsessC && rsessC.uid && rsessC.uid !== currentUid() && !isSuperAdmin()){
+        var rsessC = otherLiveSession(id);
+        if (rsessC && !isSuperAdmin()){
           toast('🔒 ' + (rsessC.name || 'Another scorer') + ' is scoring this match right now — scoring opens when they hand it over with Save.');
           return;
         }
@@ -33024,8 +33222,8 @@
            the match's Open Match page. The Super Admin resuming
            here takes the session over (the console is his alone,
            and everything scored so far is already saved). */
-        var rsess2 = matchSession(id);
-        if (rsess2 && rsess2.uid && rsess2.uid !== currentUid() && !isSuperAdmin()){
+        var rsess2 = otherLiveSession(id);
+        if (rsess2 && !isSuperAdmin()){
           toast('🔒 ' + (rsess2.name || 'Another scorer') + ' is scoring this match right now — scoring opens when they hand it over with Save.');
           return;
         }
@@ -33998,13 +34196,14 @@
         var when = sl.status === 'inningsBreak' ? 'Innings break' : ('Innings ' + (sl.inningsNo || 1));
         if (sl.status === 'finished' && sl.awaitingFinish) when = 'Play over — awaiting Finish Match';
         var sess = matchSession(om.liveId);
-        try { if (!(sess && sess.uid && sess.uid !== currentUid() && isSuperAdmin())) lmShowTakeover(null); } catch(e){}
+        var sessOther = otherLiveSession(om.liveId); /* v370: an abandoned claim (holder's app gone) shows as nobody scoring, not as a live lock */
+        try { if (!(sessOther && isSuperAdmin())) lmShowTakeover(null); } catch(e){}
         var sTxt;
         if (fbSessionDenied) sTxt = '⚠️ The one-scorer lock is off — it starts working once the updated database Rules (Firebase Setup) are published.';
         else if (fbSessionNeedsAuth || !authUser) sTxt = '⚠️ The one-scorer lock is waiting for your Google sign-in on this device — sign in and the lock starts working.';
-        else if (!sess) sTxt = 'Nobody is scoring this match right now.';
-        else if (sess.uid === currentUid()) sTxt = 'You are scoring this match — tap SAVE to hand scoring over.';
-        else sTxt = '🔒 ' + (sess.name || 'Another scorer') + ' is scoring this match right now.';
+        else if (sessOther) sTxt = '🔒 ' + (sessOther.name || 'Another scorer') + ' is scoring this match right now.';
+        else if (sess && sess.uid === currentUid()) sTxt = 'You are scoring this match — tap SAVE to hand scoring over.';
+        else sTxt = 'Nobody is scoring this match right now.';
         st.innerHTML = '<div class="om-live-score">' + esc((sl.teamA || 'Team 1') + ' vs ' + (sl.teamB || 'Team 2') + (line ? ' — ' + line : '') + ' • ' + when) + '</div>'
           + '<div class="om-live-sess">' + esc(sTxt) + '</div>';
         var sc = $('omScorer');
@@ -34110,8 +34309,8 @@
         var found = livePageSlice(id);
         if (!found){ omMsg('This match is no longer in progress.'); return; }
         if (!matchAccessFor(found.slice)){ omMsg('🔒 Only this match\'s admin, its designated scorer or the Super Admin can score it.'); return; }
-        var sess = matchSession(id);
-        if (sess && sess.uid && sess.uid !== currentUid()){
+        var sess = otherLiveSession(id);
+        if (sess){
           var who = sess.name || 'Another scorer';
           if (isSuperAdmin()){
             /* The Super Admin's takeover, offered right here
