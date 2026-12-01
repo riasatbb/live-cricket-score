@@ -5381,7 +5381,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v383';
+      var APP_VERSION = 'v385';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6793,6 +6793,27 @@
         if (id == null) return false;
         try {
           if (st && st.superOver && st.superOver.active) return false;
+          /* Resumed play wins (v385, the C1 fix): a state that is
+             LIVE (not finished) and NEWER than the moment this
+             match was filed is play that genuinely resumed after
+             the finish — the scorer undid the last ball of a
+             finished match (see unfinishMatchForUndo). It is NOT
+             closed, on any device: this device proves it with its
+             resumed-live marker, and every device can see it from
+             the timestamps alone (a live state written after the
+             History entry's filing time cannot be the stale
+             pre-finish copy v299 guards against — that copy's
+             timestamp is always older than the filing). Without
+             this, Undo after Finish Match showed the match live
+             on the pad while every publish path here silently
+             refused to write it, and the resumed balls were lost
+             with no error shown. */
+          if (st && st.status !== 'finished' && typeof st.updatedAt === 'number'){
+            var rl385 = (typeof resumedLive !== 'undefined') ? resumedLive[String(id)] : null;
+            if (rl385 && st.updatedAt >= (rl385.at || 0)) return false;
+            var he385 = (typeof HIST !== 'undefined') ? HIST[String(id)] : null;
+            if (he385 && typeof he385.at === 'number' && st.updatedAt > he385.at) return false;
+          }
           if (typeof HIST !== 'undefined' && HIST[String(id)]) return true;
           /* Confirmed finish (v324): a finish-pending marker — set
              ONLY by an explicit completion tap on this device (see
@@ -11128,6 +11149,24 @@
            taken in — never roll a different match back with them. */
         var snapTop = undoStack[undoStack.length - 1];
         if (snapTop && snapTop.matchId && S.matchId && String(snapTop.matchId) !== String(S.matchId)){ clearUndoStack(); toast('No ball to undo'); return; }
+        /* C1 fix (v385): this Undo takes back the last ball of a
+           match that was already EXPLICITLY finished (Finish Match
+           tapped / abandoned / Super Over finished — the snapshot
+           being restored is not itself an explicit finish, and the
+           match stands filed in History or finish-pending). The
+           finish must be un-filed FIRST (see unfinishMatchForUndo):
+           otherwise the restored live state can never publish —
+           matchArchivedClosed treats the match as finished for
+           good, every push silently retires its slot instead of
+           writing it, and the balls scored after the Undo are lost
+           with no error shown. (Undo while merely awaitingFinish —
+           play over, Finish not yet tapped — files nothing, so it
+           needs none of this and keeps its old path.) */
+        if (S.status === 'finished' && !S.awaitingFinish && S.matchId != null
+            && !(snapTop && snapTop.status === 'finished' && !snapTop.awaitingFinish)
+            && (finishPending[String(S.matchId)] || (typeof HIST !== 'undefined' && HIST[String(S.matchId)]))){
+          try { unfinishMatchForUndo(String(S.matchId)); } catch(e){}
+        }
         S = undoStack.pop(); persistUndoStack(); try { normalizeStateShape(); } catch(e){} pendingExtra=null; renderPending();
         /* Dismiss any open picker without running its callbacks — it
            was opened for the state that has just been undone (e.g. the
@@ -22927,6 +22966,25 @@
         saveFinishPending();
       }
       function clearFinishPending(id){ if (finishPending[String(id)]){ delete finishPending[String(id)]; saveFinishPending(); } }
+      /* Resumed-live markers (v385, the C1 fix): when the scorer
+         undoes the last ball of a match that was already explicitly
+         finished, unfinishMatchForUndo un-files the match and
+         stamps a marker here — this device deliberately brought
+         the match back to life at `at`. matchArchivedClosed reads
+         it (a live state at or after the stamp is resumed play,
+         never a stale copy), and histChildUpsert /
+         mergeRemoteHistory refuse to resurrect the match's old
+         History entry while it stands. It is cleared the moment
+         the match is finished again (beginConfirmedFinish) or
+         deleted from History for real (doDeleteHistoryMatch) —
+         a real finish or delete always wins over a resume. */
+      var LS_RESUMED_LIVE_KEY = 'live-cricket-score-resumed-v1';
+      var resumedLive = loadResumedLive();
+      function loadResumedLive(){
+        try { var v = JSON.parse(localStorage.getItem(LS_RESUMED_LIVE_KEY) || '{}'); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; } catch(e){ return {}; }
+      }
+      function saveResumedLive(){ try { localStorage.setItem(LS_RESUMED_LIVE_KEY, JSON.stringify(resumedLive)); } catch(e){} }
+      function clearResumedLive(id){ if (resumedLive[String(id)]){ delete resumedLive[String(id)]; saveResumedLive(); } }
       function setFinishFlow(id, phase){
         finishFlow = { id: String(id), phase: phase };
         try { renderScorerCentre(); } catch(e){}
@@ -23022,6 +23080,65 @@
           armFinishHeal();
         }, 10000);
       }
+      /* Remove one match's History entry from the server after an
+         un-finish (v385): the local entry is already gone, so a
+         pending filing can never re-push it; this removal is for
+         an entry Firebase already holds. Idempotent, and repeated
+         a few times over the following seconds so it also beats
+         a confirmed-finish filing that was still in flight when
+         the scorer undid the ball (that filing may land just
+         after the first removal). Stops the moment the resumed
+         marker clears — a re-finish or a real delete owns the
+         entry from then on. */
+      function removeHistEntryOnServer(id){
+        var tries = 0;
+        function attempt(){
+          tries++;
+          if (!resumedLive[id]) return;
+          if (!fbHistRef){ if (tries < 24) setTimeout(attempt, 5000); return; }
+          fbHistRef.child(id).remove().then(function(){
+            if (resumedLive[id] && tries < 3) setTimeout(attempt, 4000);
+          }, function(){ if (tries < 24) setTimeout(attempt, 5000); });
+        }
+        attempt();
+      }
+      /* Un-file a finished match (v385, the C1 fix): called by
+         undoBall when Undo takes back the last ball of a match
+         that was already explicitly finished (Finish Match tapped,
+         an abandonment, a Super Over finish). The undo snapshot
+         itself restores everything that lives inside S — the
+         score, the tournament result copy, the viewer-home
+         finished record — but the finish also left marks OUTSIDE
+         S, and every one of them made the match "finished for
+         good" (v299): the History entry (here and on the server),
+         the finish-pending marker, and this session's slot /
+         legacy retirement latches. Left in place, they made
+         matchArchivedClosed refuse every later publish while the
+         pad showed the match live again — the resumed balls were
+         silently lost. This clears them all, in an order that
+         opens the publish guards BEFORE the undo's own commit
+         runs: the resumed marker is stamped first (so the guards
+         read resumed play from this moment on), the finish-pending
+         marker and the retirement latches go, the History entry
+         leaves the local book WITHOUT a tombstone (a tombstone
+         would block the match's real re-filing when it finishes
+         again) and is removed from the server, and the pad's
+         finish-state bar is dropped. When the match finishes
+         again, archiveFinishedMatch files it fresh and
+         beginConfirmedFinish clears the resumed marker. */
+      function unfinishMatchForUndo(id){
+        id = String(id);
+        resumedLive[id] = { at: Date.now() };
+        saveResumedLive();
+        clearFinishPending(id);
+        if (finishFlow && finishFlow.id === id) finishFlow = null;
+        try { if (fbSlotRetiredFor === id) fbSlotRetiredFor = ''; } catch(e){}
+        try { if (fbLiveClearedFor === id) fbLiveClearedFor = ''; } catch(e){}
+        if (typeof HIST !== 'undefined' && HIST[id]){ delete HIST[id]; delete histConfirmed[id]; saveHistLocal(); }
+        removeHistEntryOnServer(id);
+        try { renderHistory(); } catch(e){}
+        try { renderFinishState(); } catch(e){}
+      }
       /* Called by every explicit completion path (Finish Match,
          Abandon, Super Over finish) right after the match has been
          filed locally: record the marker from the entry just built
@@ -23031,6 +23148,7 @@
           if (typeof S === 'undefined' || !S || S.matchId == null) return;
           var e = HIST[String(S.matchId)];
           if (!e) return;
+          clearResumedLive(S.matchId); /* a real finish always wins over an earlier resume (v385) */
           markFinishPending(S.matchId, e);
           setFinishFlow(String(S.matchId), 'working');
           tickPendingFinish(true);
@@ -23158,6 +23276,14 @@
       }
       function histChildUpsert(id, e){
         id = String(id);
+        /* v385: a match this device deliberately un-filed (Undo
+           after Finish — see unfinishMatchForUndo) must not be
+           resurrected into the book by its own filing echoing back
+           before the server removal lands; the resumed marker
+           stands until the match is finished again, and
+           beginConfirmedFinish clears it before the new filing's
+           echo can arrive. */
+        if (typeof resumedLive !== 'undefined' && resumedLive[id]) return;
         fbLastSnapAt = Date.now();
         histSeq++;
         histConfirmed[id] = true;
@@ -23401,6 +23527,7 @@
         /* Firebase is AUTHORITATIVE for history: whatever the
            database holds is what every device shows. */
         Object.keys(remote).forEach(function(id){
+          if (typeof resumedLive !== 'undefined' && resumedLive[id]) return; /* v385: un-filed on this device (Undo after Finish) — its server removal is already on its way */
           histConfirmed[id] = true;
           if (isHistGone(id)) return; /* deleted — a tombstone beats any copy still in the database */
           var e = remote[id];
@@ -23560,6 +23687,7 @@
         });
       }
       function doDeleteHistoryMatch(id){
+        try { clearResumedLive(id); } catch(e){} /* v385: a real delete always wins over an earlier Undo-resume */
         delete HIST[id];
         delete histConfirmed[id];
         histDeleted[id] = true;
