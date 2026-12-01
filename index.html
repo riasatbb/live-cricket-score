@@ -615,31 +615,39 @@
       /* Bottom row of the main block: the batting team's full
          name — the chase equation, the innings-break line or the
          result takes its place when one applies — then the
-         innings' run-shape counts, labels muted and values big
-         and white, the groups split by thin vertical rules. */
-      .ov-teamname{font-family:"Barlow",sans-serif;font-size:19px;font-weight:500;letter-spacing:.04em;color:#e2e4f3;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:0 1 auto;max-width:238px}
-      .ov-eq{font-family:"Barlow",sans-serif;font-size:19px;font-weight:800;letter-spacing:.03em;color:#fbf75c;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:1 1 0}
+         innings' run-shape counts, the groups split by thin
+         vertical rules. EVERY word of this bottom line prints
+         in the one white (v387, the owner's call): the name,
+         the one-line commands, the stat labels and values
+         alike — the only colours left in the line are the
+         ball chips in the bowling section: a 4 in yellow,
+         a 6 in orange, a W in red (see .ov-ball.hot / .six /
+         .wkt). Sizes, weights and layout are unchanged. */
+      .ov-teamname{font-family:"Barlow",sans-serif;font-size:19px;font-weight:500;letter-spacing:.04em;color:#fff;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:0 1 auto;max-width:238px}
+      .ov-eq{font-family:"Barlow",sans-serif;font-size:19px;font-weight:800;letter-spacing:.03em;color:#fff;text-transform:uppercase;white-space:nowrap;overflow:hidden;min-width:0;flex:1 1 0}
       /* The chase equation, as in the 2nd-innings reference:
          "SRI LANKA A NEED 52 RUNS OFF 135 BALLS" — white, centred
          across the batters' span, in place of the team name and
          the run-shape counts. */
       .ov-eq.need{color:#fff;font-weight:700;letter-spacing:.05em;text-align:center}
       .ov-stat{display:flex;align-items:baseline;gap:7px;flex:none;font-family:"Barlow",sans-serif;white-space:nowrap}
-      .ov-stat i{font-style:normal;font-size:16px;font-weight:600;color:#b4b9d4}
+      .ov-stat i{font-style:normal;font-size:16px;font-weight:600;color:#fff}
       .ov-stat b{font-size:22px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
       /* The Partnership bottom line's pair of names (v365, the
          user's sample): white and semi-bold at the label size,
          then the stand's runs big and bold with the balls
-         smaller and muted beside them — "MAHIDUL - SHAHADAT
-         22* 52" — the same figures rhythm as the top row. */
+         smaller beside them, also white since v387 —
+         "MAHIDUL - SHAHADAT 22* 52" — the same figures
+         rhythm as the top row. */
       .ov-stat .pn{font-size:19px;font-weight:600;color:#fff;text-transform:uppercase;white-space:nowrap}
-      .ov-stat .bl{font-size:17px;font-weight:600;color:#bcc0da;font-variant-numeric:tabular-nums}
+      .ov-stat .bl{font-size:17px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums}
       /* This over's deliveries in the bowling section's own
          bottom row, under the bowler, starting at the section's
          LEFT edge — plain bold figures exactly as in the two
          reference bugs ("1 WD 1 WD 2 1 1"), never in boxes —
-         white, except a boundary (4 / 6) or a wicket, which
-         prints in the broadcast yellow (see .ov-ball.hot):
+         white, except a boundary or a wicket, which prints
+         in its own colour — 4 yellow, 6 orange, W red (see
+         .ov-ball.hot / .six / .wkt):
          a dot ball shows as a white ring (the ball icon of the
          references), a wide as WD, a wicket as W. An over bloated
          with extras steps the figures down a size instead of ever
@@ -648,11 +656,13 @@
          the Overs tab's .ov-chip boxes must never leak in here.) */
       .ov-balls{display:flex;gap:11px;align-items:center;flex:none}
       .ov-ball{color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Barlow",sans-serif;font-size:20px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-      /* A boundary (4 / 6) or a wicket ball prints in the
-         broadcast yellow, as in the references (the yellow 4
-         under SADAQAT, the yellow Ws under ALI RAZA); every
-         other delivery stays white. */
+      /* A boundary or a wicket ball prints in its own colour
+         (v389, the owner's call): a 4 in the broadcast yellow,
+         a 6 in orange, a W in red; every other delivery stays
+         white. */
       .ov-ball.hot{color:#ffd83d}
+      .ov-ball.six{color:#ff9f1a}
+      .ov-ball.wkt{color:#ff3b30}
       .ov-ball .ring{width:15px;height:15px;border-radius:50%;border:3px solid #fff;background:radial-gradient(circle,#fff 0 2px,transparent 2.6px);box-sizing:border-box;display:block}
       .ov-balls.sm{gap:9px}
       .ov-balls.sm .ov-ball{font-size:18px}
@@ -5381,7 +5391,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v386';
+      var APP_VERSION = 'v389';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -31758,8 +31768,12 @@
            strike never moves a batter to another group, only the
            icon moves. */
         function batGroup(name, fig, onStrike){
+          /* No (C) / (VC) / (WK) suffix after a batter's name on
+             the overlay bar (v389, the owner's call) — the plain
+             display name only; the suffix still shows in the
+             app's own scorecards. */
           return '<div class="ov-grp">' + (onStrike ? batIcon : '')
-            + '<span class="nm ov-fit-txt"><span>' + esc(name ? dispName(inn.battingTeam, name) + leadSuffix(inn.battingTeam, name) : '—') + '</span></span>'
+            + '<span class="nm ov-fit-txt"><span>' + esc(name ? dispName(inn.battingTeam, name) : '—') + '</span></span>'
             + '<span class="fig"><span class="r">' + fig.runs + '</span><span class="b">' + fig.balls + '</span></span></div>';
         }
         var pairOrdered = creasePairOrdered(inn);
@@ -31787,9 +31801,10 @@
             var lab = overlayBallLabel(b.text);
             if (lab === '•') return '<span class="ov-ball"><i class="ring"></i></span>';
             lab = lab.replace(/^Wd$/, 'WD').replace(/^Nb$/, 'NB');
-            /* Boundaries and wickets print in the broadcast
-               yellow, as in the references; the rest stay white. */
-            var hot = (lab === '4' || lab === '6' || lab === 'W') ? ' hot' : '';
+            /* Each highlight ball prints in its own colour
+               (v389, the owner's call): a 4 yellow, a 6 orange,
+               a W red; the rest stay white. */
+            var hot = lab === '4' ? ' hot' : (lab === '6' ? ' six' : (lab === 'W' ? ' wkt' : ''));
             return '<span class="ov-ball' + hot + '">' + esc(lab) + '</span>';
           }).join('') + '</div>';
         }
