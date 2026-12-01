@@ -218,7 +218,8 @@
          decided by this stylesheet alone and only ever adapts to the
          DISPLAY SIZE — the same interface on every device, auto-fit
          to the screen it is shown on. */
-      html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+      html{-webkit-text-size-adjust:auto;text-size-adjust:auto}
+      body.home-chrome{-webkit-text-size-adjust:100%;text-size-adjust:100%}
       body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
       .num{font-family:"Barlow Condensed",system-ui,sans-serif;letter-spacing:.02em;font-variant-numeric:tabular-nums}
       button{font-family:inherit;cursor:pointer}
@@ -403,7 +404,7 @@
          scorer cannot see reads as a frozen pad. */
       .pad-block{display:none;background:#fdecec;border:1px solid #e5a49c;color:#8c2b1f;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:600;margin-bottom:10px}
       @media (prefers-color-scheme: dark){.pad-block{background:#3a1f1a;color:#f3b3a7;border-color:#6e352b}}
-      #padBlockNote.show{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #padBlockNote.show{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
       #padBlockNote .lock-msg{flex:1 1 auto;min-width:0}
       #padBlockNote .lock-side{flex:0 1 auto;display:flex;flex-direction:row;align-items:center;gap:6px}
       /* View-only timer (v372): the pad's lock banner keeps its
@@ -573,7 +574,7 @@
          scorer has marked from the controls — it is never
          inferred from the over number, and when nothing is
          marked the badge is not on the bar at all. */
-      .ov-tag{position:absolute;top:0;right:0;z-index:2;background:#7e0c3e;color:#fff;font-family:"Barlow",sans-serif;font-size:11.5px;font-weight:800;letter-spacing:.05em;padding:2px 7px 3px;border-bottom-left-radius:6px;text-transform:uppercase}
+      .ov-tag{position:absolute;top:0;right:0;z-index:2;background:#7e0c3e;color:#fff;font-family:"Barlow",sans-serif;font-size:13.5px;font-weight:800;letter-spacing:.05em;padding:2px 7px 3px;border-bottom-left-radius:6px;text-transform:uppercase}
       /* The white rate block: a small black label over one big
          black figure, both centred — CURRENT + the run rate in
          the 1st innings, TARGET + the target in a chase. */
@@ -1234,9 +1235,9 @@
       .mc-pad button.darklbl{color:#f5c877;font-size:16.5px}
       /* The three scoring actions carry their own colours on the pad:
          4 blue, 6 green, Out red — readable at a glance mid-over. */
-      .mc-pad button.pad4{color:#6cb8ff}
-      .mc-pad button.pad6{color:#4ade80}
-      .mc-pad button.padout{color:#ff7a6b}
+      .mc-pad button.pad4{color:#a8d4ff;font-weight:800}
+      .mc-pad button.pad6{color:#86efac;font-weight:800}
+      .mc-pad button.padout{color:#ffb4a8;font-weight:800;text-decoration:underline;text-underline-offset:3px}
       .mc-pad button.pending{background:#e19a26;box-shadow:inset 0 0 0 3px rgba(36,26,2,.35);color:#241a02}
       .mc-pad button:disabled{opacity:.45;cursor:not-allowed}
       .mc-pad button svg{display:block;margin:0 auto}
@@ -3699,7 +3700,79 @@
         #view-live .hm-tn-name{font-size:16px}
         #view-live .hm-tn-sub{font-size:12.5px}
       }
-    </style>
+    
+      /* ================= v390 — review UI batch (P1–P3) =================
+         Touch targets (UI3): header / scoreboard / tournament controls
+         meet the 44px minimum; small glyph buttons keep their look but
+         grow an invisible hit area. */
+      .search-btn,.dots-btn{width:44px;height:44px}
+      .cb-back{width:44px;height:44px}
+      .cb-iconbtn{width:44px;height:44px}
+      .tn-back{width:44px;height:44px}
+      .sq-x{width:32px;height:32px;position:relative}
+      .sq-x::after{content:'';position:absolute;inset:-6px}
+      .sq-mv{min-width:36px;min-height:36px;position:relative}
+      .sq-mv::after{content:'';position:absolute;inset:-4px}
+      .hm-next{min-width:44px;min-height:44px;padding:10px 8px}
+      .hm-pf-signout{min-height:36px;padding:8px 14px;font-size:12.5px}
+      /* Home entry row (UI1): never below 12.5px, ellipsis instead of a
+         mid-word cut, and the two entries stack full-width when narrow. */
+      #view-live .live-entry-row{flex-wrap:wrap}
+      #view-live .live-entry-row .hist-entry-btn{font-size:12.5px;text-overflow:ellipsis}
+      @media (max-width:480px){
+        #view-live .live-entry-row{flex-direction:column}
+        #view-live .live-entry-row .hist-entry-btn{flex:none;width:100%}
+      }
+      /* Home one-screen fit (UI4): the live list itself may scroll as a
+         safety net instead of content being clipped with no way to it. */
+      body.home-chrome #view-live #liveList{overflow-y:auto}
+      /* Carousel dots (UI5): real buttons with a 28px hit area. */
+      .hm-dots{gap:2px}
+      .hm-dots button{border:none;background:none;padding:0;margin:0;width:28px;height:28px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+      .hm-dots button i{pointer-events:none}
+      /* Profile card (UI6): the sign-out chip sits in the flow row, so a
+         long name or email wraps to two lines instead of being cut
+         against a fixed 70px reservation. */
+      .hm-pf-name{padding-right:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+      .hm-pf-sub{padding-right:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+      .hm-pf-signout{position:static;float:right;margin:0 0 6px 10px}
+      /* Scoreboard + tournament tabs (UI7/UI10): keep a readable size
+         and scroll sideways as a strip instead of shrinking to 11px. */
+      .cb-tabs{overflow-x:auto;scrollbar-width:none}
+      .cb-tabs::-webkit-scrollbar{display:none}
+      .cb-tab{flex:1 0 auto;min-width:64px}
+      @media (max-width:400px){.cb-tab{font-size:12.5px}}
+      .cb-title{white-space:normal;overflow:visible;text-overflow:clip}
+      .tn-tabs{overflow-x:auto;scrollbar-width:none}
+      .tn-tabs::-webkit-scrollbar{display:none}
+      .tn-tab{flex:1 0 auto;min-width:62px}
+      @media (max-width:380px){.tn-tab{font-size:12px}}
+      /* Points table (UI10): its own sideways scroll wrapper. */
+      .ptable-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+      .ptable td.teamcell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      /* Hero (UI8): on narrow phones the overs sit under the score
+         instead of squeezing the grid. */
+      @media (max-width:420px){
+        .hero-score{grid-template-columns:1fr}
+        .hero-score .hmain{grid-column:1}
+        .hero-score .hov{grid-column:1;justify-self:center;margin:4px 0 0;font-size:16px}
+      }
+      /* Hero toss line (UI9): one-line toss summary + jump to the full
+         toss / Playing XI block in the commentary feed. */
+      .hero-toss{margin-top:8px;font-size:13.5px;color:#e8e8e8;text-align:center}
+      .hero-toss button{border:none;background:none;color:#ffd98a;font-weight:700;font-size:13.5px;cursor:pointer;padding:6px 8px;text-decoration:underline;text-underline-offset:3px}
+      /* Console home (UI11): the fixed 64px title-only boxes give way to
+         title + status line again. */
+      #view-console .console-opt{height:auto;min-height:64px;flex-direction:column;gap:2px}
+      /* One alignment per card family (UI18): section heads and card
+         titles align left, matching the reference-layout cards. */
+      .hm-sec-head h3{text-align:left}
+      /* Empty states (UI19): the action sits with the message. */
+      .empty-act{margin-top:10px}
+      /* Overlay preview zoom (UI15). */
+      body.ov-zoom #overlayStage{zoom:1.9}
+      body.clean-mode .ov-zoomrow{display:none}
+</style>
   </head>
   <body>
     <header class="topbar">
@@ -3825,19 +3898,19 @@
         </div>
         <div class="console-home">
           <button type="button" class="console-opt co-single" onclick="consoleStartSingle()">
-            <span class="co-title">🏏 Start Single Match</span>
+            <span class="co-title">🏏 Start Single Match</span><span class="co-sub">A one-off match, scored ball by ball</span>
           </button>
           <button type="button" class="console-opt resume" id="consoleResume" onclick="setView('resume')" hidden>
-            <span class="co-title">▶ Resume Scoring</span>
+            <span class="co-title">▶ Resume Scoring</span><span class="co-sub" id="consoleResumeSub">Pick up a match already in progress</span>
           </button>
           <button type="button" class="console-opt myteams-entry co-teams" onclick="setView('myteams')">
-            <span class="co-title">👥 All Teams</span>
+            <span class="co-title">👥 All Teams</span><span class="co-sub">Squads, players and team logos</span>
           </button>
           <button type="button" class="console-opt co-tournament" onclick="setView('tournaments')">
-            <span class="co-title">🏆 Tournament</span>
+            <span class="co-title">🏆 Tournament</span><span class="co-sub">Fixtures, points table and statistics</span>
           </button>
           <button type="button" class="console-opt co-history" onclick="setView('history')">
-            <span class="co-title">📜 History &amp; Reports</span>
+            <span class="co-title">📜 History &amp; Reports</span><span class="co-sub">Finished matches, summaries and reports</span>
           </button>
           <button type="button" class="console-opt co-admins" id="consoleManageAdmin" onclick="openManageAdmins()" hidden>
             <span class="co-title">🛡️ Manage Admin</span>
@@ -4220,39 +4293,30 @@
               <div class="ov-cmd-sec">
                 <div class="hd">Bottom Line Command</div>
                 <div class="btns">
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="runrate" onclick="toggleOverlayLine('runrate')">Run Rate</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="venue" onclick="toggleOverlayLine('venue')">Field Name</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="toss" onclick="toggleOverlayLine('toss')">Toss / Result</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="crrtarget" onclick="toggleOverlayLine('crrtarget')">CRR / Target</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="boundaries" onclick="toggleOverlayLine('boundaries')">Boundaries</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="projected" onclick="toggleOverlayLine('projected')">Projected Score</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="partnership" onclick="toggleOverlayLine('partnership')">Partnership</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="partnership" onclick="toggleOverlayLine('partnership')">Current Partnership</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="chase" onclick="toggleOverlayLine('chase')">Need Runs</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="breakdown" onclick="toggleOverlayLine('breakdown')">Run Breakdown</button>
+                  <button type="button" class="btn ghost sm ov-line-btn" data-line="nextbat" onclick="toggleOverlayLine('nextbat')">Next to Bat</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="lastwicket" onclick="toggleOverlayLine('lastwicket')">Last Wicket</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="extras" onclick="toggleOverlayLine('extras')">Extras</button>
                   <button type="button" class="btn ghost sm ov-line-btn" data-line="last5" onclick="toggleOverlayLine('last5')">Last 5 Overs</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="milestone" onclick="toggleOverlayLine('milestone')">Milestone</button>
-                  <button type="button" class="btn ghost sm ov-line-btn" data-line="toss" onclick="toggleOverlayLine('toss')">Toss / Result</button>
                 </div>
               </div>
               <div class="ov-cmd-sec">
                 <div class="hd">Big Screen Command</div>
                 <div class="btns">
-                  <button type="button" class="btn ghost sm" id="mcOvCardBtn" onclick="toggleOverlayCard()">📋 Show Scorecard</button>
-                  <button type="button" class="btn ghost sm" id="mcOvCardAutoBtn" onclick="toggleOverlayCardAuto()">Over-End Scorecard: On</button>
                   <button type="button" class="btn ghost sm" id="mcOvSquadBtn" onclick="toggleOverlaySquad()">👥 Show Team Squad</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="toss" onclick="toggleOverlayGraphic('toss')">Toss</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="fixture" onclick="toggleOverlayGraphic('fixture')">Tournament / Fixture</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="breakdown" onclick="toggleOverlayGraphic('breakdown')">Run Breakdown</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="fow" onclick="toggleOverlayGraphic('fow')">Fall of Wickets</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardsum" onclick="toggleOverlayGraphic('cardsum')">Summary</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Current Partnership</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardbowl" onclick="toggleOverlayGraphic('cardbowl')">Bowling Scorecard</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardbat" onclick="toggleOverlayGraphic('cardbat')">Batting Scorecard</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardbowl" onclick="toggleOverlayGraphic('cardbowl')">Bowling Scorecard</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="cardsum" onclick="toggleOverlayGraphic('cardsum')">Summary</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="partnership" onclick="toggleOverlayGraphic('partnership')">Partnership</button>
+                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="fow" onclick="toggleOverlayGraphic('fow')">Fall of Wickets</button>
                   <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="projected" onclick="toggleOverlayGraphic('projected')">Projected Score</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="boundaries" onclick="toggleOverlayGraphic('boundaries')">Boundaries</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="venue" onclick="toggleOverlayGraphic('venue')">Field Name</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="lastwicket" onclick="toggleOverlayGraphic('lastwicket')">Last Wicket</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="nextbat" onclick="toggleOverlayGraphic('nextbat')">Next to Bat</button>
-                  <button type="button" class="btn ghost sm ov-gfx-btn" data-gfx="chase" onclick="toggleOverlayGraphic('chase')">Need Runs</button>
                 </div>
               </div>
             </div>
@@ -4819,6 +4883,7 @@
            the page itself always opens in clean (transparent)
            mode, however it is arrived at. -->
       <section class="view" id="view-overlay">
+        <div class="ov-zoomrow" style="text-align:right;padding:6px 8px"><button type="button" class="btn ghost sm" onclick="toggleOvZoom()">🔍 Zoom preview</button></div>
         <div class="overlay-stage" id="overlayStage"><div id="overlayMain" style="width:100%;display:flex;justify-content:center"></div></div>
       </section>
     </main>
@@ -5391,7 +5456,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v389';
+      var APP_VERSION = 'v391';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6021,7 +6086,7 @@
          ever dropped: a split write always lands the library BEFORE
          the first hot-only write replaces liveMatch, and a denied
          library write leaves liveMatch untouched. */
-      var HOT_KEYS = ['teamA','teamB','oversLimit','wicketsLimit','targetOverride','dlTarget','dlOvers','abandoned','pendingPenalty','venue','tossInfo','tossWinner','tossDecision','matchFormat','ballType','matchDate','matchTime','scorerEmailHash','matchKind','tournamentId','status','awaitingFinish','inningsEndReady','inningsNo','current','prevInnings','squadA','squadB','potmName','potmTeam','potmPid','squadConfirmed','finalSquadA','finalSquadB','resultText','superOver','matchId','archivedMatchId','bracketMatchId','matchGroup','matchStage','ownerUid','ownerName','updatedAt','ovCardShow','ovCardAuto','ovSquadShow','ovGraphic','ovLines','ovPhase'];
+      var HOT_KEYS = ['teamA','teamB','oversLimit','wicketsLimit','targetOverride','dlTarget','dlOvers','abandoned','pendingPenalty','venue','tossInfo','tossWinner','tossDecision','matchFormat','ballType','matchDate','matchTime','scorerEmailHash','matchKind','tournamentId','status','awaitingFinish','inningsEndReady','inningsNo','current','prevInnings','squadA','squadB','potmName','potmTeam','potmPid','squadConfirmed','finalSquadA','finalSquadB','resultText','superOver','matchId','archivedMatchId','bracketMatchId','matchGroup','matchStage','ownerUid','ownerName','updatedAt','ovCardShow','ovCardAuto','ovSquadShow','ovGraphic','ovLines','ovPhase','ovRate'];
       /* The last six keys are the Overlay Commands (v359): the
          scorer's Show Scorecard / Over-End Scorecard switches
          (ovCardShow, ovCardAuto), the Team Squad switch
@@ -6581,6 +6646,43 @@
          histChildUpsert / histChildRemoved). */
       /* ----- the library, heard per part ----- */
       var fbLibAsm = null;        /* the per-connection library assembly */
+      /* Scale fixes (v390): (1) the library is cached on the device
+         keyed by its libAt stamp — when the stamp is unchanged, the
+         photo-heavy parts (players, team logos) are served from the
+         cache and their listeners attach only if the stamp moves,
+         so a returning viewer's connect no longer re-downloads
+         ~2.5 MB of photos on every open. (4) tournamentsArchive —
+         ~1.24 MB per archived tournament — no longer rides the
+         connect at all: it is fetched once, on first need
+         (ensureArchiveLoaded), and until then the device's own
+         copy is preserved untouched through every assembly. */
+      var fbLibCacheGate = null;  /* {libAt, payload} read from the device cache at connect */
+      var libCacheSavedAt = 0;
+      var fbArcState = { loaded: false, loading: false, lastTry: 0 };
+      function libCacheSave(payload){
+        try {
+          if (!payload || typeof payload.libAt !== 'number' || payload.libAt === libCacheSavedAt) return;
+          var slim = {}; Object.keys(payload).forEach(function(k){ if (k !== 'tournamentsArchive') slim[k] = payload[k]; });
+          localStorage.setItem('ccLibCacheV1', JSON.stringify({ libAt: payload.libAt, payload: slim }));
+          libCacheSavedAt = payload.libAt;
+        } catch(e){}
+      }
+      function ensureArchiveLoaded(){
+        if (typeof ovPollMode === 'function' && ovPollMode()){ fbArcState.loaded = true; return; } /* the overlay's one-time library read already carried it */
+        if (fbArcState.loaded || fbArcState.loading || !fbLibRef) return;
+        if (fbArcState.lastTry && (Date.now() - fbArcState.lastTry < 30000)) return;
+        fbArcState.loading = true; fbArcState.lastTry = Date.now();
+        var ref = fbLibRef, asm = fbLibAsm;
+        try {
+          ref.child('tournamentsArchive').once('value', function(snap){
+            fbArcState.loading = false; fbArcState.loaded = true;
+            if (!asm || fbLibAsm !== asm || fbLibRef !== ref) return;
+            var v = snap.val(); noteDownload('liveLibrary', v);
+            if (v == null) delete asm.top.tournamentsArchive; else asm.top.tournamentsArchive = v;
+            scheduleLibApply();
+          }, function(){ fbArcState.loading = false; });
+        } catch(e){ fbArcState.loading = false; }
+      }
       var fbLibApplyTimer = null;
       function libAsmArray(map){
         return Object.keys(map).sort(function(a, b){
@@ -6596,6 +6698,13 @@
       function applyLibAssembly(){
         var asm = fbLibAsm;
         if (!asm || asm.ref !== fbLibRef || fbLibDenied) return;
+        /* The cache gate: the stamp moved, so the cached photos may
+           be stale — attach the heavy listeners now and let the real
+           parts replace the cached ones as they land. */
+        if (asm.cacheGateAt && asm.top.libAt && asm.top.libAt !== asm.cacheGateAt){
+          asm.cacheGateAt = 0;
+          if (asm.attachHeavy) asm.attachHeavy();
+        }
         asm.applied = true;
         var payload = {};
         Object.keys(asm.top).forEach(function(k){ payload[k] = asm.top[k]; });
@@ -6606,13 +6715,36 @@
           Object.keys(asm.tournament).sort().forEach(function(k){ tn[k] = asm.tournament[k]; });
           payload.tournament = tn;
         }
+        /* Until the archive's lazy load lands, the device's own
+           archive copy rides the assembly unchanged — a connect
+           must never present an empty archive as the truth. */
+        if (!fbArcState.loaded && payload.tournamentsArchive === undefined
+            && typeof S !== 'undefined' && Array.isArray(S.tournamentsArchive) && S.tournamentsArchive.length){
+          payload.tournamentsArchive = deep(S.tournamentsArchive);
+        }
         fbColdSeen = true;
         fbLastSnapAt = Date.now();
         applyColdFromRemote(payload);
       }
       function attachLibraryListeners(myLibRef){
-        var asm = { ref: myLibRef, top: {}, players: {}, teamLogos: {}, tournament: {}, applied: false };
+        var asm = { ref: myLibRef, top: {}, players: {}, teamLogos: {}, tournament: {}, applied: false, heavy: false, cacheGateAt: 0, attachHeavy: null };
         fbLibAsm = asm;
+        fbArcState = { loaded: false, loading: false, lastTry: 0 };
+        /* Seed the assembly from the device cache when its stamp
+           was captured — the first paint (and every surface that
+           reads photos or logos) works at once, and if the stamp
+           still matches when the small keys land, the heavy parts
+           are never downloaded again this session. */
+        if (fbLibCacheGate && fbLibCacheGate.payload){
+          try {
+            var cp = fbLibCacheGate.payload;
+            if (Array.isArray(cp.players)) cp.players.forEach(function(v, i){ if (v != null) asm.players[i] = v; });
+            if (Array.isArray(cp.teamLogos)) cp.teamLogos.forEach(function(v, i){ if (v != null) asm.teamLogos[i] = v; });
+            if (cp.tournament && typeof cp.tournament === 'object') Object.keys(cp.tournament).forEach(function(k){ asm.tournament[k] = cp.tournament[k]; });
+            asm.cacheGateAt = fbLibCacheGate.libAt;
+          } catch(e){ asm.cacheGateAt = 0; }
+        }
+        fbLibCacheGate = null;
         function guard(){ return fbLibRef === myLibRef && fbLibAsm === asm; }
         function denied(){
           if (!guard() || fbLibDenied) return;
@@ -6624,7 +6756,7 @@
         }
         /* The small keys ride whole — each is small, and each
            travels only when IT changes, never with the photos. */
-        ['nicknames','playerIds','teamRegistry','singleFixtures','pausedMatches','lastFinishedSingle','tournamentsArchive','myTeams','libAt'].forEach(function(key){
+        ['nicknames','playerIds','teamRegistry','singleFixtures','pausedMatches','lastFinishedSingle','myTeams','libAt'].forEach(function(key){
           try {
             myLibRef.child(key).on('value', function(snap){
               if (!guard()) return;
@@ -6644,14 +6776,19 @@
            parts are reassembled locally and fed to the same
            applyColdFromRemote the whole-node listener fed, so
            every reader of S sees the library exactly as before. */
-        [['players', asm.players], ['teamLogos', asm.teamLogos], ['tournament', asm.tournament]].forEach(function(pair){
-          var map = pair[1], ref = null;
-          try { ref = myLibRef.child(pair[0]); } catch(e){}
-          if (!ref) return;
-          ref.on('child_added', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
-          ref.on('child_changed', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
-          ref.on('child_removed', function(snap){ if (!guard()) return; delete map[snap.key]; scheduleLibApply(); }, denied);
-        });
+        asm.attachHeavy = function(){
+          if (asm.heavy) return;
+          asm.heavy = true;
+          [['players', asm.players], ['teamLogos', asm.teamLogos], ['tournament', asm.tournament]].forEach(function(pair){
+            var map = pair[1], ref = null;
+            try { ref = myLibRef.child(pair[0]); } catch(e){}
+            if (!ref) return;
+            ref.on('child_added', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
+            ref.on('child_changed', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
+            ref.on('child_removed', function(snap){ if (!guard()) return; delete map[snap.key]; scheduleLibApply(); }, denied);
+          });
+        };
+        if (!asm.cacheGateAt) asm.attachHeavy();
         /* A library that holds nothing at all fires no child
            event: settle it as an empty library once, so the
            confirmed state does not wait forever on a first part
@@ -6688,7 +6825,64 @@
           } catch(e){ resolve(''); }
         });
       }
+      /* Scale fix (v390): a session opened as the standalone
+         overlay (?view=overlay, the OBS browser source) runs in
+         polling mode — it attaches NO library, History, session or
+         admin listeners and no streaming slot watcher; it polls a
+         small ticker node over REST and fetches the full slot only
+         when the ticker's stamp moves. One overlay therefore costs
+         no held library stream and a ~1 KB check per poll instead
+         of the whole library plus a per-ball full-slice stream. */
+      function ovPollMode(){
+        try { return /[?&]view=overlay([&#]|$)/.test(location.search || ''); } catch(e){ return false; }
+      }
+      var ovPollTimer = null, ovPollLastAt = 0, ovPollId = '';
+      function ovPollSlot(mid){
+        if (!mid || !fbApp) return;
+        var base = ''; try { base = (fbApp.options && fbApp.options.databaseURL) || ''; } catch(e){}
+        if (!base || typeof fetch !== 'function') return;
+        base = base.replace(/\/+$/, '');
+        fbRestAuthSuffix().then(function(sfx){
+          var q = sfx ? ('?' + sfx.slice(1)) : '';
+          fetch(base + '/liveTickers/' + encodeURIComponent(mid) + '.json' + q).then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(tk){
+            if (tk && typeof tk.updatedAt === 'number' && tk.updatedAt === ovPollLastAt) return;
+            return fetch(base + '/liveMatches/' + encodeURIComponent(mid) + '.json' + q).then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(v){
+              if (v && typeof v === 'object'){
+                fbLiveMap[String(mid)] = deep(v);
+                fbServerSeen = true; fbLastSnapAt = Date.now();
+                if (typeof v.updatedAt === 'number') ovPollLastAt = v.updatedAt;
+                try { handleLiveSync(); } catch(e){}
+              }
+            });
+          }).catch(function(){});
+        });
+      }
+      function startOvPoller(){
+        if (ovPollTimer || !fbApp) return;
+        var base = ''; try { base = (fbApp.options && fbApp.options.databaseURL) || ''; } catch(e){}
+        if (!base || typeof fetch !== 'function') return;
+        base = base.replace(/\/+$/, '');
+        var tick = function(){
+          var pin = '';
+          try { pin = (typeof ovPinId !== 'undefined' && ovPinId) ? String(ovPinId) : ''; } catch(e){}
+          if (pin){ ovPollSlot(pin); return; }
+          fbRestAuthSuffix().then(function(sfx){
+            fetch(base + '/liveMatches.json?shallow=true' + sfx).then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(keys){
+              if (!keys || typeof keys !== 'object') return;
+              Object.keys(keys).forEach(function(k){ if (!fbLiveMap[k]) readLiveSlotOnce(k); });
+              var ph = null; try { ph = primaryHot(); } catch(e){}
+              if (ph && ph.matchId != null){
+                if (String(ph.matchId) !== ovPollId){ ovPollId = String(ph.matchId); ovPollLastAt = 0; }
+                ovPollSlot(ovPollId);
+              }
+            }).catch(function(){});
+          });
+        };
+        tick();
+        ovPollTimer = setInterval(tick, 4000);
+      }
       function liveDiscovery(refreshKnown){
+        if (ovPollMode()) return;
         if (!fbApp || !fbLiveRef || fbMultiDenied || typeof fetch !== 'function') return;
         if (!refreshKnown && fbLiveDiscoveredAt && (Date.now() - fbLiveDiscoveredAt < 15000)) return;
         var base = '';
@@ -6752,6 +6946,7 @@
         return ids;
       }
       function syncLiveWatchers(){
+        if (ovPollMode()) return; /* polling overlay: no streaming watchers */
         if (!fbLiveRef || fbMultiDenied) return;
         var want = desiredLiveWatchIds();
         Object.keys(fbLiveWatch).forEach(function(id){
@@ -7196,6 +7391,7 @@
            the folded true state. */
         try { tnViewResolve(); } catch(e){}
         saveLocalBackup();
+        try { libCacheSave(payload); } catch(e){}
         try { renderAll(false); } catch(e){}
       }
       /* Write the library node — but only when its content actually
@@ -7510,6 +7706,38 @@
          published Rules predate the slots: latch the legacy
          fallback and land this very push through the legacy node,
          so the ball is never lost. */
+      /* Scale fix (v390): the small per-match ticker node,
+         liveTickers/<matchId> — the score line only (teams, score,
+         overs, the two batters, the bowler, status), ~1 KB against
+         the full slice's ~25 KB. Written by the scorer on every
+         landed ball; read by the polling overlay (above) so a
+         stream of viewers no longer needs the full slice resent
+         per ball just to know the score moved. A refused write
+         (Rules not yet carrying the node) is ignored — the ticker
+         is an optimisation, never a reason to lose a ball. */
+      function tickerOf(st){
+        var inn = (st && st.current) || {};
+        var bats = Array.isArray(inn.batters) ? inn.batters : [];
+        function bf(nm){ for (var i = 0; i < bats.length; i++) if (bats[i] && bats[i].name === nm) return bats[i]; return null; }
+        var s1 = bf(inn.striker), s2 = bf(inn.nonStriker), bw = null;
+        (Array.isArray(inn.bowlers) ? inn.bowlers : []).forEach(function(b){ if (b && b.name === inn.bowler) bw = b; });
+        return {
+          matchId: st.matchId, teamA: st.teamA || '', teamB: st.teamB || '',
+          batting: inn.battingTeam || '', runs: inn.runs || 0, wkts: inn.wickets || 0,
+          balls: inn.legalBalls || 0, inningsNo: st.inningsNo || 1,
+          status: st.status || '', resultText: st.resultText || '',
+          striker: s1 ? { n: s1.name, r: s1.runs || 0, b: s1.balls || 0 } : null,
+          nonStriker: s2 ? { n: s2.name, r: s2.runs || 0, b: s2.balls || 0 } : null,
+          bowler: bw ? { n: bw.name, w: bw.wickets || 0, r: bw.runs || 0, b: bw.balls || 0 } : null,
+          updatedAt: (typeof st.updatedAt === 'number') ? st.updatedAt : Date.now()
+        };
+      }
+      function publishTicker(id, st){
+        try { if (fbApp && id) fbApp.database().ref('liveTickers').child(String(id)).set(tickerOf(st)).catch(function(){}); } catch(e){}
+      }
+      function removeTicker(id){
+        try { if (fbApp && id) fbApp.database().ref('liveTickers').child(String(id)).remove().catch(function(){}); } catch(e){}
+      }
       function pushHotSlot(){
         var id = (S && S.matchId != null) ? String(S.matchId) : '';
         if (!id) return;
@@ -7521,6 +7749,7 @@
             fbSlotRetiredFor = id;
             try { retireSlot(id, S).then(function(ok){ if (!ok && fbSlotRetiredFor === id) fbSlotRetiredFor = ''; }); } catch(e){}
             delete fbLiveMap[id]; noteLiveSig();
+            removeTicker(id);
             refreshConfirmedState();
           }
           return;
@@ -7534,6 +7763,7 @@
             fbSlotRetiredFor = id;
             try { retireSlot(id, S).then(function(ok){ if (!ok && fbSlotRetiredFor === id) fbSlotRetiredFor = ''; }); } catch(e){}
             delete fbLiveMap[id]; noteLiveSig();
+            removeTicker(id);
             refreshConfirmedState();
           }
           return;
@@ -7559,6 +7789,7 @@
              it is now confirmed state viewer surfaces may show. */
           fbLiveMap[id] = deep(pushed);
           noteLiveSig();
+          publishTicker(id, pushed);
           /* Migration: a match that still also sits in the legacy
              liveMatch node (started before slots existed) moves
              house with this push — the legacy copy is cleared once
@@ -9103,7 +9334,7 @@
           if (S.ovLines && typeof S.ovLines === 'object') S.ovLines = Object.keys(S.ovLines).sort().map(function(k){ return S.ovLines[k]; });
           else S.ovLines = [];
         }
-        var OV_LINE_KEYS = ['runrate','boundaries','partnership','projected','breakdown','chase','lastwicket','extras','last5','milestone','toss'];
+        var OV_LINE_KEYS = ['venue','toss','crrtarget','boundaries','projected','partnership','chase','breakdown','nextbat','lastwicket','extras','last5'];
         S.ovLines = S.ovLines.filter(function(k, ix){ return OV_LINE_KEYS.indexOf(k) > -1 && S.ovLines.indexOf(k) === ix; });
         /* Overlay full graphics (v356): a single command key, or
            empty for none — anything else is dropped. */
@@ -13213,7 +13444,7 @@
         var html = '';
         mtRegHits = [];
         if (!tn.teams.length && !q){
-          html = '<div class="card"><p class="note" style="margin:0">No teams yet.</p></div>';
+          html = '<div class="card"><p class="note" style="margin:0">No teams yet.</p>' + (document.body.classList.contains('viewer-mode') ? '' : '<button type="button" class="btn empty-act" onclick="var i=document.getElementById(\'mtNewTeam\');if(i){i.focus();i.scrollIntoView({block:\'center\'});}">＋ Add your first team</button>') + '</div>';
         } else if (!shown.length && q){
           /* Nothing in the pool matches — but the team may still be
              in the SERVER REGISTRY (removed earlier, or only ever in
@@ -13240,7 +13471,7 @@
             html = '<div class="card"><p class="note" style="margin:0">No added team matches your typing.</p></div>';
           }
         } else if (!shown.length){
-          html = '<div class="card"><p class="note" style="margin:0">No teams yet.</p></div>';
+          html = '<div class="card"><p class="note" style="margin:0">No teams yet.</p>' + (document.body.classList.contains('viewer-mode') ? '' : '<button type="button" class="btn empty-act" onclick="var i=document.getElementById(\'mtNewTeam\');if(i){i.focus();i.scrollIntoView({block:\'center\'});}">＋ Add your first team</button>') + '</div>';
         } else {
           html = '<div class="sb-teams-grid">' + shown.map(function(o){
               var players = Array.isArray(tn.squads[o.name]) ? tn.squads[o.name] : [];
@@ -15984,7 +16215,7 @@
             + '<td>' + r.p + '</td><td>' + r.w + '</td><td>' + r.l + '</td><td>' + r.t + '</td>'
             + '<td>' + (r.nrr >= 0 ? '+' : '') + r.nrr.toFixed(3) + '</td><td><b>' + r.pts + '</b></td></tr>';
         }).join('');
-        return '<table class="ptable"><thead><tr><th>Team</th><th>P</th><th>W</th><th>L</th><th>T</th><th>NRR</th><th>Pts</th></tr></thead><tbody>' + body + '</tbody></table>';
+        return '<div class="ptable-wrap"><table class="ptable"><thead><tr><th>Team</th><th>P</th><th>W</th><th>L</th><th>T</th><th>NRR</th><th>Pts</th></tr></thead><tbody>' + body + '</tbody></table></div>';
       }
       function computePlayerStats(){
         normalizeTournament();
@@ -19520,7 +19751,7 @@
           + '<button type="button" class="hm-next" aria-label="All matches — live, upcoming and recent" onclick="openAllMatches()">&raquo;&raquo;</button>'
           + '</div><div class="hm-track" id="hmMatchTrack" onscroll="hmSyncDots(this)">'
           + slides.map(function(r){ return '<div class="hm-slide">' + r + '</div>'; }).join('')
-          + '</div>' + hmDotsHTML(slides.length) + '</div>'
+          + '</div>' + hmDotsHTML(slides.length, 'hmMatchTrack') + '</div>'
           + homeProfileHTML()
           + homeTournamentsHTML();
         /* The same rows, grouped for the All Matches page behind
@@ -19538,11 +19769,17 @@
       }
 
       /* ---------- viewer home (v277): carousel helpers ---------- */
-      function hmDotsHTML(n){
+      function hmDotsHTML(n, trackId){
         if (n < 2) return '';
-        var h = '<div class="hm-dots" aria-hidden="true">';
-        for (var i = 0; i < n; i++) h += '<i' + (i === 0 ? ' class="on"' : '') + '></i>';
+        var h = '<div class="hm-dots">';
+        for (var i = 0; i < n; i++) h += '<button type="button" aria-label="Go to match ' + (i + 1) + '" onclick="hmGoTo(\'' + trackId + '\',' + i + ')"><i' + (i === 0 ? ' class="on"' : '') + '></i></button>';
         return h + '</div>';
+      }
+      function hmGoTo(trackId, idx){
+        var track = $(trackId); if (!track) return;
+        var slide = track.querySelector('.hm-slide');
+        var w = slide ? (slide.offsetWidth + 12) : track.clientWidth;
+        try { track.scrollTo({ left: idx * w, behavior: 'smooth' }); } catch(e){ track.scrollLeft = idx * w; }
       }
       function hmSyncDots(track){
         if (!track || !track.parentElement) return;
@@ -19552,7 +19789,7 @@
         var w = slide ? (slide.offsetWidth + 12) : track.clientWidth;
         if (!w) return;
         var idx = Math.max(0, Math.min(dots.children.length - 1, Math.round(track.scrollLeft / w)));
-        for (var i = 0; i < dots.children.length; i++) dots.children[i].className = (i === idx ? 'on' : '');
+        for (var i = 0; i < dots.children.length; i++){ var di = dots.children[i].querySelector('i') || dots.children[i]; di.className = (i === idx ? 'on' : ''); }
       }
       function hmNext(id){
         var track = $(id); if (!track) return;
@@ -19791,7 +20028,7 @@
             + '<span class="hm-tn-name">' + esc(nm) + '</span>'
             + '<span class="hm-tn-sub">' + esc(sub) + '</span></span></button></div>';
         }).join('');
-        return head + '<div class="hm-track" id="hmTnTrack" onscroll="hmSyncDots(this)">' + cards + '</div>' + hmDotsHTML(items.length) + '</div>';
+        return head + '<div class="hm-track" id="hmTnTrack" onscroll="hmSyncDots(this)">' + cards + '</div>' + hmDotsHTML(items.length, 'hmTnTrack') + '</div>';
       }
       function openHomeTnItem(t){
         if (!t) return;
@@ -20980,7 +21217,15 @@
              are reassembled and fed to applyColdFromRemote whole,
              exactly as the old whole-node snapshot was. A read
              rejection latches the same legacy fallback as before. */
-          attachLibraryListeners(myLibRef);
+          /* Scale fix (v390): the polling overlay takes the
+             library ONCE (a single read, no listeners) — enough for
+             its logos and names — instead of the per-part streams. */
+          if (ovPollMode()){
+            try { myLibRef.once('value', function(snap){ var v = snap.val(); if (v) applyColdFromRemote(v); }); } catch(e){}
+          } else {
+            try { var lc390 = JSON.parse(localStorage.getItem('ccLibCacheV1') || 'null'); if (lc390 && typeof lc390.libAt === 'number' && lc390.payload) fbLibCacheGate = lc390; } catch(e){}
+            attachLibraryListeners(myLibRef);
+          }
           /* v377: the sign-in may have landed before this
              connection existed — run the own-profile fetch now
              that the library reference is here (it no-ops when
@@ -21013,6 +21258,7 @@
              legacy fallback the whole-node rejection latched. */
           fbLiveWatch = {};
           fbLiveDiscoveredAt = 0;
+          if (ovPollMode()){ try { startOvPoller(); } catch(e){} }
           liveDiscovery(true);
           try { syncLiveWatchers(); } catch(e){}
         } catch(e){ fbLiveRef = null; fbMultiDenied = true; }
@@ -21022,12 +21268,12 @@
            every other pad and the Open Match page can say who is
            scoring; a read refusal (Rules not yet published) latches
            the no-lock fallback, exactly like the live slots. */
-        attachSessionListener();
+        if (!ovPollMode()) attachSessionListener();
         /* The admins registry (v273): a small node like the library,
            read up front so a signed-in admin's granted actions are
            in place from the first render. */
         if (fbAdminRef){ try{ fbAdminRef.off(); }catch(e){} fbAdminRef = null; }
-        attachAdminsListener();
+        if (!ovPollMode()) attachAdminsListener();
         /* Permanent history lives at its own path, matchHistory —
            separate from the live match, so a New Match reset of
            liveMatch can never touch it. Everyone reads it (viewers
@@ -21048,6 +21294,7 @@
         var myAppForSecondary = fbApp;
         var secondaryAttached = false, secondaryTimer = null;
         function attachSecondaryListeners(){
+          if (ovPollMode()) return; /* the polling overlay never downloads History */
           if (secondaryAttached || fbApp !== myAppForSecondary) return;
           secondaryAttached = true;
           if (secondaryTimer){ clearTimeout(secondaryTimer); secondaryTimer = null; }
@@ -23038,7 +23285,14 @@
         }
         if (!fbHistRef){ scheduleHistoryRetry(); return Promise.resolve(false); }  /* flushed when Firebase connects */
         var id = entry.id;
-        return fbHistRef.child(id).set(entry).then(function(){
+        /* Scale fix (v390): _sig is a purely local change signature —
+           it duplicated an entry's innings in every stored record
+           (~30% of all History bytes). It stays on the in-memory and
+           local copies (every comparison above reads those); the
+           wire copy no longer carries it. Older stored entries that
+           still hold one are read exactly as before. */
+        var wire = deep(entry); delete wire._sig;
+        return fbHistRef.child(id).set(wire).then(function(){
           histConfirmed[id] = true; histFbError = '';
           histSeq++;
           histRetryDelayMs = 5000;
@@ -31172,7 +31426,8 @@
           if (histServerKeys) Object.keys(histServerKeys).forEach(function(id){ if (!histConfirmed[id]) olderWaiting = true; });
           else if (Object.keys(histConfirmed).length >= HIST_WINDOW) olderWaiting = true;
         }
-        var loadOlder = olderWaiting ? '<div class="card" style="text-align:center"><button type="button" class="btn ghost" onclick="loadFullHistory()">Load older matches</button></div>' : '';
+        var olderCount = 0; if (histServerKeys) Object.keys(histServerKeys).forEach(function(id){ if (!histConfirmed[id]) olderCount++; });
+        var loadOlder = olderWaiting ? '<div class="card" style="text-align:center"><button type="button" class="btn ghost" style="width:100%" onclick="loadFullHistory()">' + (olderCount ? ('Load ' + olderCount + ' older match' + (olderCount === 1 ? '' : 'es')) : 'Load older matches') + '</button></div>' : '';
         if (!all.length){
           el.innerHTML = '<div class="card"><p class="note" style="margin:0">No matches recorded yet.</p></div>' + loadOlder;
           return;
@@ -31751,12 +32006,15 @@
           + '<div class="r1"><span class="abbr ov-fit-txt"><span>' + esc(teamShort(inn.battingTeam)) + '</span></span>'
           + '<span class="score">' + inn.runs + '-' + inn.wickets + '</span></div>'
           + '<div class="r2"><span class="ovn">' + oversText(inn.legalBalls) + '</span><span class="ovl">OVERS</span></div></div>';
-        /* The white block: CURRENT + the run rate in the 1st
-           innings, TARGET + the target in a chase — exactly as in
-           the two references. */
-        var rateHTML = t
+        /* The white block at the batters' left: CURRENT + the
+           run rate in the 1st innings, TARGET + the target in a
+           chase — exactly as in the two references. The Bottom
+           Line section's CRR / Target command (v391) switches
+           this block: it shows unless S.ovRate is explicitly
+           false. */
+        var rateHTML = (S.ovRate === false) ? '' : (t
           ? '<div class="ov-rate"><span class="lab">Target</span><span class="val">' + t + '</span></div>'
-          : '<div class="ov-rate"><span class="lab">Current</span><span class="val">' + crr().toFixed(2) + '</span></div>';
+          : '<div class="ov-rate"><span class="lab">Current</span><span class="val">' + crr().toFixed(2) + '</span></div>');
         var batIcon = '<svg class="baticon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 2.6a2.35 2.35 0 0 0-3.3 0L8.2 12l3.3 3.3 9.4-9.4a2.35 2.35 0 0 0 0-3.3ZM7.1 13.1 3.2 17a2.1 2.1 0 1 0 3 3l3.9-3.9-3-3Z"/></svg>';
         /* Top row: the pair at the crease in BATTING ORDER
            (creasePairOrdered) in the batting section, the bowler
@@ -31818,7 +32076,10 @@
            While the match is live, the scorer's bottom-line
            commands (S.ovLines — see overlayLineFor) take this row
            instead when at least one selected command fits the
-           match right now. The line never extends under the
+           match right now. When none does, the Field Name line
+           is the default (v391) whenever a field name is set;
+           the counts / equation above remain the fallback when
+           there is none. The line never extends under the
            bowler: the bowling section below him holds only this
            over's balls. */
         var counts = overlayRunCounts(inn);
@@ -31842,6 +32103,14 @@
           /* A selected bottom-line command owns the batting
              section's bottom row this tick; the over's balls are
              untouched in the bowling section beside it. */
+          leadHTML = ''; showStats = false;
+        } else if ((cmdItem = overlayLineFor('venue', inn, t, overBalls, statsHTML))){
+          /* Field Name is the bottom row's DEFAULT line now
+             (v391, the owner's serial) — the place the Run
+             Breakdown counts held before it. It applies only
+             when a field name is set; with none, the row falls
+             through to the chase equation / the breakdown
+             counts exactly as before. */
           leadHTML = ''; showStats = false;
         } else if (t){
           leadHTML = '<span class="ov-eq need ov-fit-txt"><span>' + esc(inn.battingTeam || '') + ' need ' + plural(t - inn.runs, 'run', 'runs') + ' off ' + plural(Math.max(0, effMaxBalls() - inn.legalBalls), 'ball', 'balls') + '</span></span>'; showStats = false;
@@ -31986,16 +32255,23 @@
          a graphic whose moment has not come yet (no toss yet, no
          wicket down, no target) shows its panel with a plain
          not-yet line rather than invented numbers. */
+      /* The panel's Big Screen serial (v391, the owner's
+         order): Team Squad (its own switch, not a graphic),
+         Batting Scorecard, Bowling Scorecard, Summary,
+         Partnership, Fall of Wickets, Projected Score — the
+         graphics below open in that order; the rest keep
+         their renderers for a state that already carries
+         them but no longer sit in the panel. */
       var OV_GFX_CMDS = [
-        { k: 'fow', label: 'Fall of Wickets' },
-        { k: 'cardsum', label: 'Summary' },
         { k: 'cardbat', label: 'Batting Scorecard' },
         { k: 'cardbowl', label: 'Bowling Scorecard' },
+        { k: 'cardsum', label: 'Summary' },
+        { k: 'partnership', label: 'Partnership' },
+        { k: 'fow', label: 'Fall of Wickets' },
+        { k: 'projected', label: 'Projected Score' },
         { k: 'toss', label: 'Toss' },
         { k: 'fixture', label: 'Tournament / Fixture' },
         { k: 'breakdown', label: 'Run Breakdown' },
-        { k: 'partnership', label: 'Current Partnership' },
-        { k: 'projected', label: 'Projected Score' },
         { k: 'boundaries', label: 'Boundaries' },
         { k: 'venue', label: 'Field Name' },
         { k: 'lastwicket', label: 'Last Wicket' },
@@ -32224,23 +32500,35 @@
         renderOverlayControls();
         toast(S.ovPhase ? '🏷️ Overlay badge: ' + S.ovPhase : '🏷️ Overlay badge off');
       }
-      /* ---------- overlay bottom-line commands (v355, v365) ----------
+      /* ---------- overlay bottom-line commands (v355, v365, v391) ----------
          The scorer-switchable lines for the batting section's
-         bottom row, in the panel's fixed order. The first six
-         follow the user's broadcast samples exactly (v365):
-         Run Rate ("RUN-RATE | CURRENT RR 8.00 | REQUIRED RR
-         4.48", 2nd innings), Boundaries ("BOUNDARIES | FOURS 7
-         | SIXES 1"), Projected Score ("PROJECTED | CURRENT
+         bottom row, in the panel's fixed order — the owner's
+         serial (v391): Field Name, Toss / Result, CRR / Target,
+         Boundaries, Projected Score, Current Partnership, Need
+         Runs, Run Breakdown, Next to Bat, Last Wicket, Extras,
+         Last 5 Overs. Field Name is the row's DEFAULT line now
+         (the place Run Breakdown held before it — see
+         overlayHTML): with no command applying, the row shows
+         the field / venue name whenever one is set. CRR / Target
+         is the one command that does not print in this row: its
+         button switches the white rate block at the batters'
+         left (CURRENT + the run rate in the 1st innings,
+         TARGET + the target in a chase — S.ovRate, on unless
+         switched off), so overlayLineFor returns null for it.
+         Next to Bat names the next THREE batters still to come
+         in. The lines' wordings follow the user's broadcast
+         samples (v365): Boundaries ("BOUNDARIES | FOURS 7 |
+         SIXES 1"), Projected Score ("PROJECTED | CURRENT
          (3.29) 164 | @ 5 RPO 227 | @ 7 RPO 299", 1st innings),
          Partnership ("PARTNERSHIP | MAHIDUL - SHAHADAT 22* 52"
          — the pair's names, the stand's runs with the not-out
          star, then its balls), Need Runs ("SRI LANKA A NEED 52
          RUNS OFF 135 BALLS", centred) and Run Breakdown (the
          team name beside the 0s / 1s / 2s-3s / 4s-6s counts).
-         Then Last Wicket, Extras, Last 5 Overs, Milestone and
-         Toss / Result. There is no This Over command: the over's
-         balls always sit in the bowling section under the bowler,
-         so they need no switch. The
+         The old Run Rate and Milestone commands are retired:
+         CRR / Target covers the rates. There is no This Over
+         command: the over's balls always sit in the bowling
+         section under the bowler, so they need no switch. The
          selection lives in the synced match state (S.ovLines, an
          array of command keys), so the scorer's picks reach the
          OBS overlay like any other score update. While the match
@@ -32248,23 +32536,22 @@
          at a time and the overlay's 4-second info tick (ovInfoIdx)
          rotates through them; a command whose moment does not fit
          the match right now (no wicket down yet, no target to
-         chase, no batter near a milestone…) is simply skipped in
-         the rotation. With nothing selected — or nothing fitting —
-         the bottom row keeps its reference behaviour. The result
+         chase…) is simply skipped in the rotation. The result
          line, the innings-break line and the Super Over line keep
          their priority over the commands, exactly as before. */
       var OV_LINE_CMDS = [
-        { k: 'runrate', label: 'Run Rate' },
+        { k: 'venue', label: 'Field Name' },
+        { k: 'toss', label: 'Toss / Result' },
+        { k: 'crrtarget', label: 'CRR / Target' },
         { k: 'boundaries', label: 'Boundaries' },
         { k: 'projected', label: 'Projected Score' },
-        { k: 'partnership', label: 'Partnership' },
+        { k: 'partnership', label: 'Current Partnership' },
         { k: 'chase', label: 'Need Runs' },
         { k: 'breakdown', label: 'Run Breakdown' },
+        { k: 'nextbat', label: 'Next to Bat' },
         { k: 'lastwicket', label: 'Last Wicket' },
         { k: 'extras', label: 'Extras' },
-        { k: 'last5', label: 'Last 5 Overs' },
-        { k: 'milestone', label: 'Milestone' },
-        { k: 'toss', label: 'Toss / Result' }
+        { k: 'last5', label: 'Last 5 Overs' }
       ];
       function overlayLineSpan(txt, cls){
         return '<span class="ov-eq' + (cls ? ' ' + cls : '') + ' ov-fit-txt"><span>' + esc(txt) + '</span></span>';
@@ -32287,6 +32574,24 @@
          now. Every figure is rebuilt from the live innings
          record, in the broadcast wording of the user's list. */
       function overlayLineFor(k, inn, t, overBalls, statsHTML){
+        if (k === 'venue'){
+          /* Field Name (v391): the match's field / venue name
+             in the team-name style — and the bottom row's
+             DEFAULT line (overlayHTML falls back to it when
+             no selected command applies). No name set, no
+             line: the row then keeps its older fallbacks. */
+          var vn = S.venue || (S.tournament && S.tournament.venue) || '';
+          if (!vn) return null;
+          return { html: '<span class="ov-teamname ov-fit-txt"><span>' + esc(vn) + '</span></span>' };
+        }
+        if (k === 'crrtarget'){
+          /* CRR / Target (v391) never prints in this row: the
+             command switches the white rate block at the
+             batters' left (see overlayHTML and
+             toggleOverlayLine), so there is nothing to rotate
+             here. */
+          return null;
+        }
         if (k === 'runrate'){
           /* 2nd innings only, the 1st sample: the chase's two
              rates side by side — the current run rate and the
@@ -32345,6 +32650,17 @@
              default 1st-innings line, kept selectable. */
           if (inn.legalBalls <= 0) return null;
           return { html: '<span class="ov-teamname ov-fit-txt"><span>' + esc(inn.battingTeam || '—') + '</span></span>' + statsHTML };
+        }
+        if (k === 'nextbat'){
+          /* Next to Bat (v391): the next THREE batters still
+             to come in, by name — from the same yet-to-bat
+             list as the Big Screen graphic, in batting order.
+             Plain names only, like every name on the bar
+             (no C / VC / WK suffix — v389). */
+          var ytb = yetToBatNames(inn);
+          if (!ytb.length) return null;
+          var nxNames = ytb.slice(0, 3).map(function(n){ return dispName(inn.battingTeam, n); }).join(', ');
+          return { html: overlayLineSpan(('NEXT TO BAT: ' + nxNames).toUpperCase()) };
         }
         if (k === 'chase'){
           /* Need Runs, the 5th sample: the full equation —
@@ -32435,6 +32751,19 @@
         var def = null;
         OV_LINE_CMDS.forEach(function(d){ if (d.k === k) def = d; });
         if (!def) return;
+        if (k === 'crrtarget'){
+          /* CRR / Target (v391) is not a rotating row line: its
+             button switches the white rate block at the
+             batters' left on the bar. The block shows unless
+             S.ovRate is explicitly false, so the first switch
+             turns it off. */
+          S.ovRate = (S.ovRate === false);
+          commit(null, true);
+          try { renderAll(false); } catch(e){}
+          renderOverlayControls();
+          toast('📺 Bottom line — CRR / Target: ' + (S.ovRate ? 'On' : 'Off'));
+          return;
+        }
         var arr = Array.isArray(S.ovLines) ? S.ovLines.slice() : [];
         var i = arr.indexOf(k), on;
         if (i > -1){ arr.splice(i, 1); on = false; } else { arr.push(k); on = true; }
@@ -32462,7 +32791,10 @@
         });
         var selLines = Array.isArray(S.ovLines) ? S.ovLines : [];
         document.querySelectorAll('.ov-line-btn').forEach(function(b){
-          b.classList.toggle('on', selLines.indexOf(b.getAttribute('data-line') || '') > -1);
+          var lk = b.getAttribute('data-line') || '';
+          /* The CRR / Target button (v391) mirrors the white
+             rate block's own switch (S.ovRate), not ovLines. */
+          b.classList.toggle('on', lk === 'crrtarget' ? (S.ovRate !== false) : selLines.indexOf(lk) > -1);
         });
         var gfx = (typeof S.ovGraphic === 'string') ? S.ovGraphic : '';
         document.querySelectorAll('.ov-gfx-btn').forEach(function(b){
@@ -32607,11 +32939,11 @@
           el.style.fontSize = '';
           if (el.scrollWidth <= el.clientWidth) continue;
           var base = parseFloat(window.getComputedStyle(el).fontSize) || 16;
-          var size = Math.max(10, Math.floor(base * el.clientWidth / el.scrollWidth * 2) / 2);
+          var size = Math.max(11, Math.floor(base * el.clientWidth / el.scrollWidth * 2) / 2);
           el.style.fontSize = size + 'px';
           var guard = 0;
-          while (el.scrollWidth > el.clientWidth && size > 10 && guard++ < 30){
-            size = Math.max(10, size - 0.5);
+          while (el.scrollWidth > el.clientWidth && size > 11 && guard++ < 30){
+            size = Math.max(11, size - 0.5);
             el.style.fontSize = size + 'px';
           }
         }
@@ -32625,7 +32957,26 @@
         if (window.requestAnimationFrame) requestAnimationFrame(fitOverlay);
         else setTimeout(fitOverlay, 30);
       }
+      /* UI fix (v390): a zoomed in-app preview so Big Screen graphic
+         names and scores can be proofread on a phone — the TV render
+         itself is untouched, and the toggle row hides in clean mode. */
+      function toggleOvZoom(){
+        document.body.classList.toggle('ov-zoom');
+        scheduleFitOverlay();
+      }
       window.addEventListener('resize', scheduleFitOverlay);
+      /* Scale fix (v390): a viewer tab left open in the background
+         holds one of the ~100 simultaneous connections for nothing.
+         Viewer-mode tabs now release the connection while hidden
+         and take it back when visible again; the scorer's pad is
+         never touched (it must keep its session and its pushes). */
+      document.addEventListener('visibilitychange', function(){
+        try {
+          if (!fbApp || !document.body || !document.body.classList.contains('viewer-mode')) return;
+          if (document.hidden) fbApp.database().goOffline();
+          else fbApp.database().goOnline();
+        } catch(e){}
+      });
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ scheduleFitOverlay(); });
       /* Ball-by-Ball list paging: the FULL innings list is shown,
          newest ball first, HIST_PAGE_SIZE entries to a page. The old
@@ -33398,6 +33749,7 @@
           + '</div>'
           + '<div class="hero-score' + (heroCountOn(inn) ? ' counting' : '') + '"><span class="hmain"><span id="heroRuns">' + heroDisplayRuns(inn) + '</span><span class="hw">/' + inn.wickets + '</span></span><span class="hov">(' + oversText(inn.legalBalls) + (heroOvLim ? '/' + heroOvLim : '') + ' over)</span></div>'
           + rates + prev
+          + (S.tossInfo ? '<div class="hero-toss">🪙 ' + esc(S.tossInfo) + ' <button type="button" onclick="setCbTab(\'live\')">Teams &amp; toss ↓</button></div>' : '')
           + '</div>';
       }
       /* ---------- (5) ball-by-ball timeline ---------- */
@@ -35751,6 +36103,7 @@
       /* ---------- tournaments: create / open / delete ---------- */
       function tournamentsArchive(){
         if (!Array.isArray(S.tournamentsArchive)) S.tournamentsArchive = [];
+        try { ensureArchiveLoaded(); } catch(e){}
         return S.tournamentsArchive;
       }
       function tournamentHasContent(tn){
