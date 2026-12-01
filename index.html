@@ -5381,7 +5381,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v385';
+      var APP_VERSION = 'v386';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -5563,7 +5563,18 @@
          local 0/0 demo state. fbLocalDirty marks scoring done locally
          while Firebase was unreachable (kept safe in the on-device
          backup below). */
-      var fbReady = false, fbConnecting = false, fbLocalDirty = false, fbErrorShown = false, fbGateTimer = null;
+      /* L2 fix (v386): fbConnecting starts TRUE — from the moment
+         the page opens it is on its way to Firebase (the library
+         race, then the auto-connect), and scoringLocked() reads
+         !fbConnecting as "not loading, free to score", which left
+         the pad scorable in the pre-connect window before
+         initFirebaseWithConfig had even run. Every path that
+         settles the connection already clears the flag honestly:
+         markFirebaseReady, the 25 s gate, the library-failure
+         handler and the disconnect reset — so Local Mode still
+         unlocks exactly where it did before; only the unguarded
+         window at the very start is closed. */
+      var fbReady = false, fbConnecting = true, fbLocalDirty = false, fbErrorShown = false, fbGateTimer = null;
       /* Connection panel state: the exact stage the Firebase connection
          is in, the last full status detail (also mirrored into the
          always-visible panel, not only the collapsed Firebase Setup
@@ -6646,6 +6657,27 @@
          match in full. Each discovered slot is read ONCE for the
          lists; only a match being viewed keeps streaming (see
          syncLiveWatchers). */
+      /* M6 fix (v386): the shallow REST reads (live-slot discovery
+         here, the History key reconciliation in
+         reconcileHistoryKeys) used to go out with no credential
+         at all. Reads are public today, but the day the Rules ask
+         for auth on these nodes an unauthenticated read would
+         fail SILENTLY — both callers swallow their errors — and
+         viewers would quietly fall back to stale data. When an
+         account is signed in, its ID token rides along (&auth=);
+         guests keep the plain public read, exactly as before.
+         Any failure to mint a token falls back to the plain
+         read — the token must never become a new way for the
+         read itself to break. */
+      function fbRestAuthSuffix(){
+        return new Promise(function(resolve){
+          try {
+            var cu = (typeof fbAuth !== 'undefined' && fbAuth && fbAuth.currentUser) ? fbAuth.currentUser : null;
+            if (!cu || typeof cu.getIdToken !== 'function'){ resolve(''); return; }
+            cu.getIdToken().then(function(tok){ resolve(tok ? ('&auth=' + encodeURIComponent(tok)) : ''); }).catch(function(){ resolve(''); });
+          } catch(e){ resolve(''); }
+        });
+      }
       function liveDiscovery(refreshKnown){
         if (!fbApp || !fbLiveRef || fbMultiDenied || typeof fetch !== 'function') return;
         if (!refreshKnown && fbLiveDiscoveredAt && (Date.now() - fbLiveDiscoveredAt < 15000)) return;
@@ -6653,7 +6685,8 @@
         try { base = (fbApp.options && fbApp.options.databaseURL) || ''; } catch(e){}
         if (!base) return;
         var myApp = fbApp;
-        fetch(base.replace(/\/+$/, '') + '/liveMatches.json?shallow=true').then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(keys){
+        fbRestAuthSuffix().then(function(authSuffix){
+        fetch(base.replace(/\/+$/, '') + '/liveMatches.json?shallow=true' + authSuffix).then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(keys){
           if (fbApp !== myApp) return;
           fbServerSeen = true;
           fbLiveDiscoveredAt = Date.now();
@@ -6670,6 +6703,7 @@
           if (changed) onLiveMapChanged();
           try { syncLiveWatchers(); } catch(e){}
         }).catch(function(){});
+        });
       }
       function readLiveSlotOnce(id){
         var ref = null;
@@ -6729,7 +6763,16 @@
           }, function(err){
             if (fbLiveWatch[id] !== ref) return;
             delete fbLiveWatch[id];
-            fbMultiDenied = true;   /* the slots are refused — the legacy fallback latches, exactly as the whole-node listener's rejection did */
+            /* H4 fix (v386): only a PERMISSION refusal may latch
+               the legacy fallback — it means the published Rules
+               predate the slots. Any other error (a transient
+               network drop on mobile data is the common one) just
+               drops this watcher: the 2-second tick re-attaches
+               it, and multi-match sync survives the blip instead
+               of collapsing onto the single legacy node for the
+               rest of the session, where two live matches would
+               silently overwrite each other. */
+            if (err && /permission/i.test(err.message || '')) fbMultiDenied = true;
           });
         });
       }
@@ -9609,6 +9652,19 @@
         var tSel = $('wktType'); if (!tSel) return;
         var type = tSel.value;
         var row2 = $('wktFielder2Row'); if (row2) row2.hidden = type !== 'runout';
+        /* M1 fix (v386): for any dismissal type that can only
+           ever dismiss the striker, the Non-Striker option is
+           disabled in the picker itself (confirmWicket also
+           refuses it outright) — and a selection left standing
+           on it falls back to Striker. Run Out and Retired Out
+           keep both ends available. */
+        var outSel = $('wktOutWho');
+        if (outSel){
+          for (var oi = 0; oi < outSel.options.length; oi++){
+            if (outSel.options[oi].value === 'nonStriker') outSel.options[oi].disabled = (type !== 'runout' && type !== 'retired');
+          }
+          if (outSel.value === 'nonStriker' && type !== 'runout' && type !== 'retired') outSel.value = 'striker';
+        }
         var lab = $('wktFielderLabel');
         if (lab){
           if (type === 'caught') lab.textContent = 'Fielder / catcher *';
@@ -10916,6 +10972,12 @@
       }
       function confirmWicket(){
         var type = $('wktType').value;
+        /* M2 fix (v386): the panel may have been opened BEFORE
+           the innings completed (the scorer then scored runs on
+           the pad and finished the innings behind it). A wicket
+           must never land in a completed innings — the same
+           guard scoreWicket() applies before the panel opens. */
+        if (inningsEndGuard()){ cancelWicket(); return; }
         /* Hard guard (the picker already disables these): a free-hit
            ball can never record a bowler dismissal. */
         if (freeHitPending(S.current) && type !== 'runout' && type !== 'retired'){
@@ -10933,6 +10995,21 @@
           return;
         }
         var outWhich = $('wktOutWho').value === 'nonStriker' ? 'nonStriker' : 'striker';
+        /* M1 fix (v386): the NON-STRIKER can only ever be out
+           Run Out (on a delivery) or Retired Out (between
+           deliveries) — bowled / caught / LBW / stumped / hit
+           wicket dismiss the striker alone. Without this guard
+           the panel happily recorded the non-striker as "b
+           <bowler>", credited the bowler a wicket he never took
+           and charged the runs to the wrong batter. The panel
+           stays open; the scorer picks Run Out or switches back
+           to the Striker. */
+        if (outWhich === 'nonStriker' && type !== 'runout' && type !== 'retired'){
+          var nsMsg = 'The Non-Striker can only be out Run Out (or Retired Out) — pick Run Out, or switch Batter Out back to Striker. The wicket has not been recorded.';
+          toast('⚠ ' + nsMsg);
+          var nsCtx = $('wktContext'); if (nsCtx) nsCtx.textContent = '⚠ ' + nsMsg;
+          return;
+        }
         var fielder = $('wktFielder').value.trim();
         if (fielder === ADD_PLAYER_VALUE) fielder = '';
         /* A Run Out can name a SECOND fielder — the other fielder
@@ -10971,6 +11048,7 @@
         if (scoringLocked()) return;
         if (!requireLiveOwner('score')) return;
         if (matchFinishedGuard()) return;
+        if (inningsEndGuard()) return;   /* M2 fix (v386): never record a wicket into a completed innings, whichever path reaches here */
         syncPlayersFromInputs(); if (!playersSelected()) return;
         clearPadBlock();
         snapshot(); syncPlayersFromInputs();
@@ -15795,7 +15873,13 @@
              statistics, records, the podium — only the table
              skips it. */
           if (m.bracketId) return;
-          if (m.stage === 'F' || m.stage === 'QF' || m.stage === 'SF' || m.stage === 'R16') return;
+          /* M4 fix (v386): bracket stages arrive as 'QF1', 'QF2',
+             'SF1', 'SF2' and the 3rd-place playoff as 'P3' — the
+             old exact-match test ('QF' / 'SF') let a saved result
+             carrying one of those stage strings but no bracketId
+             (a hand-entered knockout result) slip past this filter
+             into the group table. Prefixes catch the whole family. */
+          if (m.stage === 'F' || m.stage === 'P3' || /^(QF|SF|R16)/.test(m.stage || '')) return;
           if (filter){
             var mg = matchGroupName(m);
             if (filter.group){ if (mg !== filter.group) return; }
@@ -15819,7 +15903,16 @@
           if (win === 'Tie'){ if (ra){ ra.t++; ra.pts += 1; } if (rb){ rb.t++; rb.pts += 1; } }
           else if (win === a.battingTeam){ if (ra){ ra.w++; ra.pts += 2; } if (rb) rb.l++; }
           else if (win === b.battingTeam){ if (rb){ rb.w++; rb.pts += 2; } if (ra) ra.l++; }
-          var limBalls = (m.oversLimit || 20) * 6;
+          /* M5 fix (v386): the all-out credit is the overs the
+             side was actually entitled to — in a D/L-shortened
+             chase that is the revised dlOvers, not the full
+             format length (the live pad already honours this
+             through effOversLimit; the table did not, so a side
+             bowled out inside a 10-over chase was debited the
+             full 20 overs in the NRR columns). */
+          var limOvers = (m.oversLimit || 20);
+          if (typeof m.dlOvers === 'number' && m.dlOvers > 0) limOvers = Math.min(limOvers, m.dlOvers);
+          var limBalls = limOvers * 6;
           m.innings.forEach(function(inn){
             var bat = rowFor(inn.battingTeam), bowl = rowFor(inn.bowlingTeam);
             var adj = inn.wickets >= (typeof m.wicketsLimit === 'number' ? m.wicketsLimit : 10) ? limBalls : inn.legalBalls;
@@ -20664,7 +20757,17 @@
           try { tnViewCtx.arcHash = coldHashOf(tnViewCtx.viewObj || {}); } catch(e){}
           try { tnViewResolve(); } catch(e){}
         }
-        S.updatedAt = Date.now();
+        /* L1 fix (v386): the stamp is strictly monotonic on this
+           device. Two commits inside the same millisecond used
+           to share an updatedAt, and a shared stamp is
+           indistinguishable from "our own push echoing back" in
+           shouldAdoptRemote and in the BroadcastChannel guard —
+           so a genuinely different state carrying the same stamp
+           was dropped and the update lost. After adopting a
+           remote state, this device's next stamp is likewise
+           guaranteed to move past it. */
+        var commitNow = Date.now();
+        S.updatedAt = (typeof S.updatedAt === 'number' && S.updatedAt >= commitNow) ? S.updatedAt + 1 : commitNow;
         /* Strip any ghost batter / bowler rows (see cleanGhostPlayers)
            before the state is backed up or published, so a match whose
            stored state carries them is repaired on the scorer's next
@@ -20971,8 +21074,12 @@
         reconcileHistoryKeys();
         /* If the shallow read cannot complete (offline, blocked),
            do not leave the History status claiming "syncing"
-           forever — the entries themselves still arrive per child. */
-        setTimeout(function(){ if (fbHistQuery === myQuery && !histSyncedOnce){ histSyncedOnce = true; histCacheVerified = true; try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} } }, 8000);
+           forever — the entries themselves still arrive per child.
+           H3 fix (v386): the timeout marks the sync ATTEMPTED
+           (histSyncAttempted) and settles the "synced once" UI
+           state, but never claims the cache VERIFIED — only a
+           key-set comparison that actually ran may do that. */
+        setTimeout(function(){ if (fbHistQuery === myQuery && !histSyncAttempted){ histSyncAttempted = true; histSyncedOnce = true; try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} } }, 8000);
         }
         function attachDeletedListener(){
         /* Delete tombstones live at their own path, matchHistoryDeleted —
@@ -21153,7 +21260,7 @@
         if (fbDelRef){ try{ fbDelRef.off(); }catch(e){} fbDelRef = null; }
         if (fbConnRef){ try{ fbConnRef.off(); }catch(e){} fbConnRef = null; }
         histSyncedOnce = false;
-        histCacheVerified = false; histReconcileBusy = false;   /* v381: the next connection verifies the cache again */
+        histCacheVerified = false; histSyncAttempted = false; histReconcileBusy = false;   /* v381: the next connection verifies the cache again */
         if (fbGateTimer){ clearTimeout(fbGateTimer); fbGateTimer = null; }
         /* A deliberate disconnect stops the auto-retry chain; the
            panel's Retry button (or Connect) starts it again. */
@@ -21864,7 +21971,13 @@
         if (isSuperAdmin()) return true; /* the Super Admin manages every tournament (v295) */
         var o = tnOwnerUid();
         if (!o){
-          if (!currentUid()){ toast('🔑 Sign in with Google to ' + what + ' — the first account to sign in on the control side becomes this tournament\'s admin.'); return false; }
+          if (!currentUid()){ toast('🔑 Sign in with Google to ' + what + ' — an account holding Create Tournament access becomes this tournament\'s admin.'); return false; }
+          /* M3 fix (v386): claiming an ownerless tournament now
+             takes the Create Tournament grant (or the Super
+             Admin) — see claimTournament. An account without it
+             is refused here instead of being waved through
+             unclaimed, action after action. */
+          if (!adminHas('createTournament')){ toast('🔒 This tournament has no admin yet, and your account does not hold the Create Tournament access needed to claim it — ask the Super Admin.'); return false; }
           if (claimTournament()) commit('Tournament admin recorded', true);
           return true;
         }
@@ -21883,18 +21996,30 @@
       function claimTournament(){
         if (!authUser || isViewerSession() || !S.tournament) return false;
         if (S.tournament.ownerUid) return false;
+        /* M3 fix (v386): an ownerless tournament may be claimed
+           only by the Super Admin or an admin holding the Create
+           Tournament grant (adminHas covers both). Before this,
+           the FIRST control-side account to sign in claimed it —
+           so a low-grant admin (say, Edit Player only) silently
+           became the tournament's admin on their first sign-in
+           and every requireTnOwner check passed for them from
+           then on, bypassing the grant system entirely. */
+        if (!adminHas('createTournament')) return false;
         S.tournament.ownerUid = authUser.uid; S.tournament.ownerName = authDisplayName();
         return true;
       }
       /* The first Google account to sign in on the control side takes
          ownership of whatever already exists without an owner — the
-         live match (in progress or finished), the parked matches in
-         Resume Scoring, and a tournament that already has content —
-         so nothing scored before sign-in existed is lost or locked
-         away from its scorer. Runs when sign-in completes and again
-         when the live state first arrives from Firebase; it defers
-         while Firebase has not answered yet, so a stale on-device
-         backup can never be claimed over the real database state. */
+         live match (in progress or finished) and the parked matches in
+         Resume Scoring — so nothing scored before sign-in existed is
+         lost or locked away from its scorer. A tournament that
+         already has content is claimed the same way ONLY by an
+         account allowed to administer tournaments (v386, the M3
+         fix — see claimTournament). Runs when sign-in completes and
+         again when the live state first arrives from Firebase; it
+         defers while Firebase has not answered yet, so a stale
+         on-device backup can never be claimed over the real
+         database state. */
       function maybeClaimOwnership(){
         if (!authUser || isViewerSession()) return;
         if (fbRef && !fbReady) return; /* retried from markFirebaseReady / adoptRemoteState */
@@ -22615,6 +22740,15 @@
          first-class, the cache following the confirmed write —
          so an edit can never live only in the cache. */
       var histCacheVerified = false;  /* this session's cache-vs-server verification has completed */
+      /* H3 fix (v386): a History sync ATTEMPT has finished (or
+         timed out) — an honest signal for anything that merely
+         needs to stop claiming "syncing". It is NOT verification:
+         histCacheVerified may flip true only when the server's
+         key set was actually read and compared (see
+         reconcileHistoryKeys), so the home Profile figures and
+         the loadFullHistory short-circuit never again rest on a
+         cache whose verification never ran. */
+      var histSyncAttempted = false;
       var histCacheIds = {};          /* matchId -> true: entries this device loaded from its own cache at startup */
       var histReconcileBusy = false; /* a key reconciliation (and its single-entry fetches) is in flight */
       /* Bumped on EVERY change to the record book (per-entry
@@ -23319,7 +23453,14 @@
              cached copy stands verified (see
              reconcileHistoryKeys). Only an id the key set does
              not know leaves the confirmed set here. */
-          if (!(histServerKeys && histServerKeys[id])) delete histConfirmed[id];
+          /* L3 fix (v386): un-confirm only when the key set HAS
+             arrived and does not hold the id. While histServerKeys
+             is still null the key read has not answered yet, so
+             nothing is known about this entry — dropping it from
+             the confirmed set on a window slide alone contradicted
+             the rule above; the reconciliation drops it for good
+             if the server truly no longer holds it. */
+          if (histServerKeys && !histServerKeys[id]) delete histConfirmed[id];
           afterHistRemoteChange();
           return;
         }
@@ -23346,19 +23487,29 @@
       function reconcileHistoryKeys(){
         var base = '';
         try { base = (fbApp && fbApp.options && fbApp.options.databaseURL) || ''; } catch(e){}
-        if (!base || typeof fetch !== 'function'){ histSyncedOnce = true; histCacheVerified = true; return; }
+        /* H3 fix (v386): with no database URL or no fetch there
+           is nothing to verify against — the attempt is recorded
+           (histSyncAttempted) and the sync UI settles, but the
+           cache is NOT marked verified. */
+        if (!base || typeof fetch !== 'function'){ histSyncedOnce = true; histSyncAttempted = true; return; }
         if (histReconcileBusy) return;
         histReconcileBusy = true;
-        var url = base.replace(/\/+$/, '') + '/matchHistory.json?shallow=true';
+        var urlBase = base.replace(/\/+$/, '') + '/matchHistory.json?shallow=true';
+        fbRestAuthSuffix().then(function(authSuffix){   /* M6 fix (v386): the signed-in account's ID token rides along — see fbRestAuthSuffix */
+        var url = urlBase + authSuffix;
         fetch(url).then(function(r){ return (r && r.ok) ? r.json() : null; }).then(function(keys){
           histSyncedOnce = true;
+          histSyncAttempted = true;
           histSeq++;
           if (!keys || typeof keys !== 'object'){
             /* The key read could not answer: nothing is dropped
                and nothing is promoted — the window listeners stay
                the source of truth, and the cache stands as the
-               fallback copy (v381). */
-            histCacheVerified = true;
+               fallback copy (v381). H3 fix (v386): it does NOT
+               stand as a VERIFIED copy — histCacheVerified stays
+               false, so the Profile figures keep waiting and
+               loadFullHistory cannot short-circuit on a book
+               whose verification never ran. */
             histReconcileBusy = false;
             try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){}
             return;
@@ -23418,10 +23569,13 @@
             }).catch(function(){ if (--left <= 0) verified(); });
           });
         }).catch(function(){
+          /* H3 fix (v386): a failed key read is an attempt, not a
+             verification — histCacheVerified stays false. */
           histSyncedOnce = true;
-          histCacheVerified = true;
+          histSyncAttempted = true;
           histReconcileBusy = false;
           try { renderLiveHome(); } catch(e){}
+        });
         });
       }
       /* One History entry, re-read singly from the server
@@ -31661,7 +31815,12 @@
         if (S.status === 'finished' && S.resultText){
           leadHTML = '<span class="ov-eq ov-fit-txt"><span>' + esc(stateResultLine() || fixResultText(S.resultText)) + '</span></span>'; showStats = false;
         } else if (S.status === 'inningsBreak'){
-          leadHTML = '<span class="ov-eq ov-fit-txt"><span>Innings Break — Target ' + (inn.runs + 1) + '</span></span>'; showStats = false;
+          /* H1 fix (v386): the target is target() — the scoreboard's
+             own figure (prevInnings + 1, or the D/L / override
+             target). inn here is S.current, which at the break is
+             the NEW, still-empty 2nd innings, so inn.runs + 1
+             printed "Target 1" on air at every innings break. */
+          leadHTML = '<span class="ov-eq ov-fit-txt"><span>Innings Break — Target ' + (t || (S.prevInnings ? S.prevInnings.runs + 1 : inn.runs + 1)) + '</span></span>'; showStats = false;
         } else if (S.superOver && S.superOver.active){
           leadHTML = '<span class="ov-eq need ov-fit-txt"><span>Super Over' + (t ? ' — Target ' + t : '') + '</span></span>'; showStats = false;
         } else if ((cmdItem = overlayLineItem(inn, t, overBalls, statsHTML))){
@@ -31703,7 +31862,16 @@
           cardHTML = overlayGraphicHTML(inn);
           hideBar = true;
         }
-        else if (gfxKey) cardHTML = overlayGraphicHTML(inn);
+        else if (gfxKey){
+          /* H2 fix (v386): EVERY Big Screen graphic except Fall
+             of Wickets hides the bottom score bar while shown
+             (the owner's overlay rule) — the generic graphic
+             branch (toss, fixture, breakdown, projected,
+             boundaries, venue, lastwicket, nextbat, chase) used
+             to leave the bar on screen under the panel. */
+          cardHTML = overlayGraphicHTML(inn);
+          hideBar = true;
+        }
         else if (S.ovSquadShow === true) cardHTML = overlaySquadHTML();
         else if (overlayCardVisible(inn)) cardHTML = overlayCardHTML(inn);
         var barHTML = hideBar ? '' : ('<div class="ov-bar">'
@@ -31853,7 +32021,14 @@
           return shell('Toss', inner);
         }
         if (k === 'fixture'){
-          var tnName = (S.matchKind === 'tournament' && S.tournament && S.tournament.name) ? S.tournament.name : 'Friendly Match';
+          /* L4 fix (v386): a tournament match NEVER shows
+             "Friendly Match" (the owner's standing rule) — when
+             the tournament's name is empty the panel falls back
+             to its stage, or a plain "Tournament Match", never
+             to the friendly label. */
+          var tnName = (S.matchKind === 'tournament')
+            ? ((S.tournament && S.tournament.name) ? S.tournament.name : (S.matchStage ? String(S.matchStage) : 'Tournament Match'))
+            : 'Friendly Match';
           var stageLine = [S.matchStage ? String(S.matchStage) : '', S.matchGroup ? 'Group ' + S.matchGroup : ''].filter(Boolean).join(' — ');
           var innerF = '<div class="ovgfx-big ov-fit-txt"><span><small>' + esc(teamL) + '</small> v <small>' + esc(teamR) + '</small></span></div>'
             + (stageLine ? '<div class="ovgfx-sub">' + esc(stageLine) + '</div>' : '')
