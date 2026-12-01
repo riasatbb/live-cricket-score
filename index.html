@@ -5381,7 +5381,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v382';
+      var APP_VERSION = 'v383';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -19141,7 +19141,7 @@
         var aria = 'View ' + (f.teamA || 'Team 1') + ' vs ' + (f.teamB || 'Team 2') + ' — upcoming match';
         return '<div class="ml-row tap"' + mlTapAttrs('openFixtureMatch(\'tournament\',' + fxIdArg(f.id) + ',event)', aria) + '>'
           + mlPill('up') + (tnName ? recentStageLabelHTML(f, tnName) : mlLabel([dmyLabel(f.label), tnName], false))
-          + mlTeamLine(f.teamA) + mlTeamLine(f.teamB)
+          + mlTeamLineRef(f.teamA, f.teamB) + mlTeamLineRef(f.teamB, f.teamA)
           + (fixtureIdChipHTML(f) ? '<div style="margin-top:6px">' + fixtureIdChipHTML(f) + '</div>' : '')
           + '</div>';
       }
@@ -34937,7 +34937,7 @@
         var aria = 'View ' + (f.teamA || 'Team 1') + ' vs ' + (f.teamB || 'Team 2') + ' — upcoming match';
         return '<div class="ml-row tap"' + mlTapAttrs('openFixtureMatch(\'single\',' + fxIdArg(f.id) + ',event)', aria) + '>'
           + mlPill('up') + mlLabel([label], false)
-          + mlTeamLine(f.teamA) + mlTeamLine(f.teamB)
+          + mlTeamLineRef(f.teamA, f.teamB) + mlTeamLineRef(f.teamB, f.teamA)
           + (fixtureIdChipHTML(f) ? '<div style="margin-top:6px">' + fixtureIdChipHTML(f) + '</div>' : '')
           + (meta.length ? '<div class="ml-status muted">' + esc(meta.join(' • ')) + '</div>' : '')
           + '</div>';
