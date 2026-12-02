@@ -5456,7 +5456,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v393';
+      var APP_VERSION = 'v394';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6678,7 +6678,19 @@
             fbArcState.loading = false; fbArcState.loaded = true;
             if (!asm || fbLibAsm !== asm || fbLibRef !== ref) return;
             var v = snap.val(); noteDownload('liveLibrary', v);
-            if (v == null) delete asm.top.tournamentsArchive; else asm.top.tournamentsArchive = v;
+            if (fbColdLocalAt){
+              /* This device has already written the library this
+                 session (v394), so this read — in flight since
+                 before that write — may predate it: the assembly
+                 takes the device's own folded archive, the copy
+                 its landed write published, never the older read.
+                 Otherwise the stale copy rides every later assembly
+                 and rolls the write back (see libAsmNoteLocalWrite). */
+              var lfArc = null; try { lfArc = tnFoldedState().tournamentsArchive; } catch(e){}
+              if (Array.isArray(lfArc)) asm.top.tournamentsArchive = deep(lfArc);
+              else if (v == null) delete asm.top.tournamentsArchive; else asm.top.tournamentsArchive = v;
+            }
+            else if (v == null) delete asm.top.tournamentsArchive; else asm.top.tournamentsArchive = v;
             scheduleLibApply();
             /* v393: the missing-tournament restore rules on the
                SERVER's archive, so it waits for this very load;
@@ -7408,6 +7420,26 @@
          over with a whole-state write and no data is ever stranded.
          Any other failure leaves the signature unset, so the next
          commit retries the library write on its own. */
+      /* Keep the library assembly's archive copy in step with a
+         library write THIS device just landed (v394). The archive
+         is the one library part with no live listener — it is
+         fetched once per session (ensureArchiveLoaded) — so
+         without this the assembly keeps serving the copy from
+         load time, and the echo of our own write (the libAt
+         listener fires on every set) reassembles a payload whose
+         archive predates the edit: applyColdFromRemote reads it
+         as a remote change and rolls the edit back on screen
+         within a second of the "✓ Saved" toast — an archived
+         tournament's new logo / winner pick visibly un-saves
+         itself, and the next unrelated commit then republishes
+         the stale archive over the landed one. */
+      function libAsmNoteLocalWrite(payload){
+        try {
+          if (!payload || !fbLibAsm || fbLibAsm.ref !== fbLibRef) return;
+          if (payload.tournamentsArchive === undefined) delete fbLibAsm.top.tournamentsArchive;
+          else fbLibAsm.top.tournamentsArchive = deep(payload.tournamentsArchive);
+        } catch(e){}
+      }
       function pushLibraryIfChanged(){
         if (!fbLibRef || fbLibDenied) return Promise.resolve(false);
         /* The library is written from the folded state (v233):
@@ -7423,6 +7455,7 @@
         return fbLibRef.set(payload).then(function(){
           fbColdHash = h;
           fbColdState = deep(payload);
+          libAsmNoteLocalWrite(payload);
           refreshConfirmedState();
           return true;
         }).catch(function(err){
@@ -7468,6 +7501,7 @@
         return fbLibRef.set(payload).then(function(){
           fbColdHash = coldHashOf(cold);
           fbColdState = deep(payload);
+          libAsmNoteLocalWrite(payload);
           return writeHotForState(full, opts);
         }, function(err){
           if (err && /permission/i.test(err.message || '')){
