@@ -3715,14 +3715,14 @@
       .sq-mv::after{content:'';position:absolute;inset:-4px}
       .hm-next{min-width:44px;min-height:44px;padding:10px 8px}
       .hm-pf-signout{min-height:36px;padding:8px 14px;font-size:12.5px}
-      /* Home entry row (UI1): never below 12.5px, ellipsis instead of a
-         mid-word cut, and the two entries stack full-width when narrow. */
-      #view-live .live-entry-row{flex-wrap:wrap}
-      #view-live .live-entry-row .hist-entry-btn{font-size:12.5px;text-overflow:ellipsis}
-      @media (max-width:480px){
-        #view-live .live-entry-row{flex-direction:column}
-        #view-live .live-entry-row .hist-entry-btn{flex:none;width:100%}
-      }
+      /* Home entry row (UI1, corrected v392): the two entries sit on
+         ONE row side by side at every width — the v283/v312 layout
+         the owner asked back for; v390's full-width stacking below
+         480px is reverted. The label keeps the base rule's
+         width-tracking clamp, so "Search Players & Teams" shrinks
+         with the display until it fits whole on its one line. */
+      #view-live .live-entry-row{flex-wrap:nowrap}
+      #view-live .live-entry-row .hist-entry-btn{flex:1 1 0;width:auto;text-overflow:clip}
       /* Home one-screen fit (UI4): the live list itself may scroll as a
          safety net instead of content being clipped with no way to it. */
       body.home-chrome #view-live #liveList{overflow-y:auto}
@@ -5456,7 +5456,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v391';
+      var APP_VERSION = 'v392';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -15654,6 +15654,7 @@
         try { repairHistoryInfoFields(); } catch(e){}
         try { repairOrphanedTournamentResults(); } catch(e){}
         try { repairAbandonedTournamentResults(); } catch(e){}
+        try { repairMissingTournamentFromHistory(); } catch(e){}
       }
       /* Toss facts the owner supplied himself for matches whose
          own records lost them (v228). The BBEPL-2 Final's history
@@ -15862,6 +15863,175 @@
           changed = true;
         });
         if (changed) commit('Abandoned matches filed as completed', true);
+      }
+      /* Restoring a tournament whose record is GONE while its
+         matches survive (v392). A tournament lives in exactly two
+         places — the current slot and the archive — and both can
+         lose it without touching History: BBEPL-3 was never
+         archived, and starting the next tournament seeded the
+         blank template over the current slot, so the record
+         vanished from the server while all seven of its matches
+         (six group matches and the abandoned Final) sat intact in
+         the permanent History, each still stamped with the
+         tournament's own id and name. This repair recognises
+         exactly that state — a set of tournament History entries
+         whose tournament is held NEITHER as the current tournament
+         NOR in the archive — and rebuilds the tournament from the
+         entries themselves: teams in the order they first appear,
+         squads unioned from the matches' own squad lists, the
+         dates from the matches' own dates, the venue / season /
+         ball type / owner from the entries, one group holding
+         every team (the single league these matches were played
+         as), the knockout bracket's Final from the Final entry's
+         own bracket stamp, team logos carried back from the global
+         logo store, and the saved results rebuilt record-for-record
+         the way the filing paths build them — so the points table
+         recomputes from the matches themselves (BBEPL-3: BYB 6 pts
+         +1.920, TBB 4 +2.668, BPS 2 +0.283, BL 0 −5.087) and the
+         statistics read them exactly like results filed at the
+         time. The honours stay blank — the Final was abandoned, so
+         there is no winner to restore — and the banner is not
+         invented: the home card falls back to the tournament's
+         name, as it does for any banner-less tournament. A
+         tournament the owner DELIBERATELY deleted is never
+         resurrected: its delete cascade tombstones its History
+         entries, and tombstoned entries are skipped here. Owner /
+         control side only, signed in, and only once the server's
+         entry set AND the server's archive are both known — the
+         same guards as the sibling repairs — and idempotent: once
+         the tournament is held again, this changes nothing. */
+      function repairMissingTournamentFromHistory(){
+        if (!S || typeof HIST === 'undefined' || !HIST) return;
+        if (isViewerSession() || !histCanManage()) return;  /* viewers never write */
+        if (!histSyncedOnce) return;                        /* the server's entry set is not known yet */
+        if (!currentUid()) return;                          /* rebuilding and publishing need the signed-in owner */
+        if (tnViewCtx) return;                              /* holder reads double while a tournament is viewed by ID */
+        /* The archive must have been SEEN before ruling a
+           tournament missing: ruling on a not-yet-loaded archive
+           would rebuild a tournament the server still holds and
+           file a second copy beside it. In Local Mode there is no
+           server archive to wait for. */
+        try { if (typeof fbLibRef !== 'undefined' && fbLibRef && typeof fbArcState !== 'undefined' && fbArcState && !fbArcState.loaded) return; } catch(e){}
+        /* Group the surviving tournament entries by the tournament
+           they name — its stamped id where it carries one, else
+           its name. */
+        var groups = {}, order = [];
+        Object.keys(HIST).forEach(function(id){
+          var e = HIST[id];
+          if (!e || e.matchKind !== 'tournament') return;
+          if (histGone[id] || histDeleted[id]) return;      /* deleted on purpose — never resurrected */
+          var nm = (e.tournamentName || '').trim();
+          if (!nm) return;
+          var key = String(e.tournamentId || nm);
+          if (!groups[key]){ groups[key] = { key: key, name: nm, entries: [] }; order.push(key); }
+          groups[key].entries.push({ id: id, e: e });
+        });
+        var changed = false;
+        order.forEach(function(key){
+          var g = groups[key];
+          /* Held already — as the current tournament or in the
+             archive, under its id or its name: nothing is missing. */
+          if (tournamentForKey(g.key)) return;
+          var held = false;
+          allTournamentObjs().forEach(function(o){ if (((o.tn.name || '').trim()) === g.name) held = true; });
+          if (held) return;
+          g.entries.sort(function(x, y){ return (x.e.at || parseInt(x.id, 10) || 0) - (y.e.at || parseInt(y.id, 10) || 0); });
+          var tn = {
+            id: (/^tn\d+$/.test(g.key) ? g.key : ('tn' + Date.now())), name: g.name, venue: '', dates: '',
+            season: '', startDate: '', endDate: '', ballType: '',
+            honours: { winner: '', runner: '', player: '', playerTeam: '' },
+            banner: '', teamLogos: [], leadership: [], teams: [], matches: [], fixtures: [],
+            groups: [], squads: {}, defaultsSeeded: true, present: true,
+            ownerUid: '', ownerName: ''
+          };
+          var dates = [], venues = {};
+          g.entries.forEach(function(item){
+            var e = item.e;
+            if (!tn.season && e.season) tn.season = e.season;
+            if (!tn.ballType && e.ballType) tn.ballType = e.ballType;
+            if (!tn.ownerUid && e.ownerUid) tn.ownerUid = e.ownerUid;
+            if (!tn.ownerName && e.ownerName) tn.ownerName = e.ownerName;
+            if (e.venue) venues[e.venue] = (venues[e.venue] || 0) + 1;
+            if (e.matchDate) dates.push(e.matchDate);
+            [e.teamA, e.teamB].forEach(function(t){
+              if (t && tn.teams.indexOf(t) === -1){ tn.teams.push(t); if (!Array.isArray(tn.squads[t])) tn.squads[t] = []; }
+            });
+            [[e.teamA, e.squadA], [e.teamB, e.squadB]].forEach(function(pair){
+              var t = pair[0], sq = pair[1];
+              if (!t || !Array.isArray(sq)) return;
+              if (!Array.isArray(tn.squads[t])) tn.squads[t] = [];
+              sq.forEach(function(p){ if (p && tn.squads[t].indexOf(p) === -1) tn.squads[t].push(p); });
+            });
+          });
+          /* The venue the matches were played at most. */
+          var bestVenue = '', bestCount = -1;
+          Object.keys(venues).forEach(function(v){ if (venues[v] > bestCount){ bestCount = venues[v]; bestVenue = v; } });
+          tn.venue = bestVenue;
+          if (dates.length){
+            dates.sort();
+            tn.startDate = dates[0]; tn.endDate = dates[dates.length - 1];
+            try { tn.dates = tnDatesText(tn); } catch(err){}
+          }
+          /* One group holding every team — the single league table
+             these results were played under. */
+          if (tn.teams.length) tn.groups = [{ id: newGroupId(), name: 'Group A', teams: tn.teams.slice() }];
+          /* Team logos still live in the global store even though
+             the tournament record is gone — carry each team's own
+             logo back onto its tournament. */
+          tn.teams.forEach(function(t){
+            try { var lg = teamLogoFor(t); if (lg) tn.teamLogos.push({ t: t, logo: lg }); } catch(err){}
+          });
+          /* The saved results, rebuilt from the entries in played
+             order — the same record shape the filing paths write,
+             so points, statistics, bracket and podium read them
+             exactly like results filed at the time. */
+          var finalEntry = null;
+          g.entries.forEach(function(item){
+            var e = item.e, id = item.id;
+            var mid = /^\d+$/.test(String(id)) ? parseInt(id, 10) : id;
+            var rec = {
+              id: mid, at: e.at || parseInt(id, 10) || Date.now(), manual: false,
+              tournamentId: tn.id,
+              teamA: e.teamA || '', teamB: e.teamB || '',
+              oversLimit: (typeof e.oversLimit === 'number') ? e.oversLimit : null,
+              wicketsLimit: (typeof e.wicketsLimit === 'number') ? e.wicketsLimit : 10,
+              venue: e.venue || '',
+              innings: deep(e.innings || []),
+              resultText: e.resultText || '',
+              bracketId: e.bracketId || '',
+              group: e.group || '', stage: e.stage || '', matchNo: (typeof e.matchNo === 'number') ? e.matchNo : 0,
+              superOver: deep(e.superOver || null),
+              potmName: e.potmName || '', potmTeam: e.potmTeam || '', potmPid: e.potmPid || '',
+              players: deep(e.players || []), playerIds: deep(e.playerIds || [])
+            };
+            if (e.abandoned){ rec.abandoned = true; rec.winner = null; if (!rec.resultText) rec.resultText = 'Match abandoned.'; }
+            else { try { rec.winner = matchWinner(rec); } catch(err){ rec.winner = ''; } }
+            tn.matches.push(rec);
+            if (!finalEntry && (rec.bracketId || rec.stage === 'F')) finalEntry = { e: e, rec: rec };
+          });
+          /* The bracket's Final, from the Final entry's own bracket
+             stamp and schedule — the pairing the Final was played
+             (and abandoned) as. */
+          if (finalEntry && finalEntry.rec.bracketId){
+            var fe = finalEntry.e;
+            tn.bracket = {
+              createdAt: fe.at || Date.now(), format: 'final', formatLabel: 'Straight Final — Top 2',
+              matches: [{
+                id: finalEntry.rec.bracketId, stage: 'F', isFinal: true, label: 'Final', round: 'Final',
+                seedA: 1, seedB: 2,
+                teamA: fe.teamA || '', teamB: fe.teamB || '',
+                date: fe.matchDate || '', time: fe.matchTime || '', venue: fe.venue || '',
+                format: fe.matchFormat || '', overs: (typeof fe.oversLimit === 'number') ? fe.oversLimit : null,
+                wickets: (typeof fe.wicketsLimit === 'number') ? fe.wicketsLimit : 10,
+                ballType: fe.ballType || tn.ballType || '', scorerEmailHash: fe.scorerEmailHash || ''
+              }]
+            };
+          }
+          var arc = tournamentsArchive();
+          arc.push({ id: tn.id, at: Date.now(), name: tn.name, data: tn });
+          changed = true;
+        });
+        if (changed) commit('Tournament restored from History', true);
       }
       function repairOrphanedTournamentResults(){
         if (!S || typeof HIST === 'undefined' || !HIST) return;
