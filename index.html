@@ -655,7 +655,7 @@
          wrapping or spilling. They are always on the bar, so no
          bottom-line command exists for them. (Own class names:
          the Overs tab's .ov-chip boxes must never leak in here.) */
-      .ov-balls{display:flex;gap:11px;align-items:center;flex:none}
+      .ov-balls{display:flex;gap:11px;align-items:center;flex:none;max-width:100%}
       .ov-ball{color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Barlow",sans-serif;font-size:20px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
       /* A boundary or a wicket ball prints in its own colour
          (v389, the owner's call): a 4 in the broadcast yellow,
@@ -668,9 +668,12 @@
       .ov-balls.sm{gap:9px}
       .ov-balls.sm .ov-ball{font-size:18px}
       .ov-balls.sm .ov-ball .ring{width:13px;height:13px;border-width:2.5px}
-      .ov-balls.xs{gap:7px}
-      .ov-balls.xs .ov-ball{font-size:16px}
+      .ov-balls.xs{flex:1 1 0;min-width:0;width:100%;gap:5px}
+      .ov-balls.xs .ov-ball{flex:1 1 0;min-width:0;font-size:15px}
       .ov-balls.xs .ov-ball .ring{width:11px;height:11px;border-width:2px}
+      .ov-balls.xxs{flex:1 1 0;min-width:0;width:100%;gap:4px}
+      .ov-balls.xxs .ov-ball{flex:1 1 0;min-width:0;font-size:13.5px}
+      .ov-balls.xxs .ov-ball .ring{width:10px;height:10px;border-width:2px}
       /* ---------- overlay event animations ----------
          Two broadcast celebrations in the bar's own violet /
          indigo family. FOUR, SIX and WICKET (v366, the user's
@@ -726,10 +729,10 @@
       @keyframes fxSweep{from{left:-14%}to{left:101%}}
       @media (prefers-reduced-motion: reduce){.ov-fx.reel{animation:ovFxFade 3.2s ease forwards}.ov-fx .fx-reelcol{animation:none}.ov-fx .fx-sweep{display:none}}
       /* ---------- overlay full scorecard panel ----------
-         Shown under the bar at the end of an over (automatic,
-         S.ovCardAuto), at the innings break and after the match,
-         or whenever the admin turns it on (S.ovCardShow) — the
-         two state flags sync through Firebase, so the scorer's
+         Shown under the bar ONLY when the scorer turns it on
+         (S.ovCardShow) — since v397 nothing shows it on its
+         own at an over end, the innings break or the finish.
+         The flag syncs through Firebase, so the scorer's
          tap reaches the overlay. It lives INSIDE the scaled
          design canvas, so it scales with the bar at every size.
          Drawn exactly as the reference broadcast cards (v361):
@@ -798,8 +801,13 @@
       .ovc-bat-row.notout{background:linear-gradient(90deg,#1db954,#0e8a3c);margin:0 -10px;padding-left:20px;padding-right:20px;border-bottom-color:transparent}
       .ovc-bat-row.notout .d1,.ovc-bat-row.notout .d2{color:#fff;font-weight:700;text-transform:uppercase}
       .ovc-bat-row.notout .b{color:#dff5e6}
-      .ovc-ytb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}
-      .ovc-ytb .nm{font-family:"Barlow Condensed",sans-serif;font-size:19px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#e2e0f5;white-space:nowrap;overflow:hidden;padding:5px 10px;border-bottom:1px solid rgba(255,255,255,.07)}
+      /* Batters who have not batted yet continue the SAME
+         single column as the batted rows (v397, the owner's
+         call): no separate "Still to Bat" section and no
+         second column — every name one under the other, top
+         to bottom, the not-yet names quieter until they
+         come in. */
+      .ovc-bat-row.ytb .nm{color:#b9bce0;font-weight:600}
       .ovc-sec-lab{font-family:"Barlow Condensed",sans-serif;font-size:17px;font-weight:700;letter-spacing:.09em;color:#d8b4fe;text-transform:uppercase;padding:10px 10px 4px}
       .ovc-bowl-head,.ovc-bowl-row{display:grid;grid-template-columns:minmax(0,1fr) 76px 66px 66px 92px 96px;align-items:center;gap:10px;padding:6px 10px}
       .ovc-bowl-head{background:transparent;font-family:"Barlow Condensed",sans-serif;font-size:17.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#e8e6fa;border-bottom:1px solid rgba(255,255,255,.16)}
@@ -1187,6 +1195,17 @@
       .mc-ball.b4{background:#0d9488}
       .mc-ball.b6{background:#2563eb}
       .mc-ball.bw{background:#c0392b}
+      /* An over bloated with extras (10–12+ balls) shrinks its
+         circles a step at a time (v397) so the whole over stays
+         on the strip's one line inside the pad — no sideways
+         scroll hiding the first balls. renderScorerCentre sets
+         the class from the ball count. */
+      .mc-balls.sm{gap:6px}
+      .mc-balls.sm .mc-ball{width:33px;height:33px;font-size:12px}
+      .mc-balls.xs{gap:5px}
+      .mc-balls.xs .mc-ball{width:28px;height:28px;font-size:11px}
+      .mc-balls.xxs{gap:4px}
+      .mc-balls.xxs .mc-ball{width:24px;height:24px;font-size:10px}
       .mc-balls .mc-noballs{font-size:13.5px;color:var(--muted);white-space:nowrap}
       .mc-notes{padding:12px 14px 0}
       .mc-notes:empty{display:none}
@@ -5452,7 +5471,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v396';
+      var APP_VERSION = 'v397';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6082,10 +6101,11 @@
          ever dropped: a split write always lands the library BEFORE
          the first hot-only write replaces liveMatch, and a denied
          library write leaves liveMatch untouched. */
-      var HOT_KEYS = ['teamA','teamB','oversLimit','wicketsLimit','targetOverride','dlTarget','dlOvers','abandoned','pendingPenalty','venue','tossInfo','tossWinner','tossDecision','matchFormat','ballType','matchDate','matchTime','scorerEmailHash','matchKind','tournamentId','status','awaitingFinish','inningsEndReady','inningsNo','current','prevInnings','squadA','squadB','potmName','potmTeam','potmPid','squadConfirmed','finalSquadA','finalSquadB','resultText','superOver','matchId','archivedMatchId','bracketMatchId','matchGroup','matchStage','ownerUid','ownerName','updatedAt','ovCardShow','ovCardAuto','ovSquadShow','ovGraphic','ovLines','ovPhase','ovRate'];
-      /* The last six keys are the Overlay Commands (v359): the
-         scorer's Show Scorecard / Over-End Scorecard switches
-         (ovCardShow, ovCardAuto), the Team Squad switch
+      var HOT_KEYS = ['teamA','teamB','oversLimit','wicketsLimit','targetOverride','dlTarget','dlOvers','abandoned','pendingPenalty','venue','tossInfo','tossWinner','tossDecision','matchFormat','ballType','matchDate','matchTime','scorerEmailHash','matchKind','tournamentId','status','awaitingFinish','inningsEndReady','inningsNo','current','prevInnings','squadA','squadB','potmName','potmTeam','potmPid','squadConfirmed','finalSquadA','finalSquadB','resultText','superOver','matchId','archivedMatchId','bracketMatchId','matchGroup','matchStage','ownerUid','ownerName','updatedAt','ovCardShow','ovSquadShow','ovGraphic','ovLines','ovPhase','ovRate'];
+      /* The last keys are the Overlay Commands (v359): the
+         scorer's Show Scorecard switch (ovCardShow — since
+         v397 the only way the panel shows; the over-end auto
+         showing is removed), the Team Squad switch
          (ovSquadShow), the Big Screen graphic (ovGraphic), the
          Bottom Line command selection (ovLines) and the P1/P2/P3
          badge mark (ovPhase). They MUST stay in HOT_KEYS: the
@@ -11039,6 +11059,7 @@
         var curG = null;
         groupOvers(inn).forEach(function(g){ if (g.no === curOverNo) curG = g; });
         var curBalls = curG ? curG.balls.filter(function(b){ return !b.evt; }) : [];
+        $('mcBalls').className = 'mc-balls' + (curBalls.length > 10 ? ' xxs' : (curBalls.length > 8 ? ' xs' : (curBalls.length > 6 ? ' sm' : '')));
         $('mcBalls').innerHTML = curBalls.length ? curBalls.map(function(b){
           var cls = isWicketBall(b) ? 'bw' : (b.text === '4' ? 'b4' : (b.text === '6' ? 'b6' : ''));
           return '<span class="mc-ball ' + cls + '">' + esc(b.text) + '</span>';
@@ -32122,8 +32143,14 @@
               + '<span class="d1">' + esc(d1) + '</span><span class="d2">' + esc(d2) + '</span>'
               + '<span class="r">' + b.runs + '</span><span class="b">' + b.balls + '</span></div>';
           }).join('');
+          /* Every batter in ONE column, top to bottom (v397):
+             the XI who have not batted yet continue the same
+             list as plain name rows right under the batted
+             rows — no separate "Still to Bat" section. */
           var ytbB = yetToBatNames(inn);
-          if (ytbB.length) body += '<div class="ovc-sec-lab">Still to Bat</div><div class="ovc-ytb">' + ytbB.map(function(n){ return '<span class="nm">' + esc(dispName(inn.battingTeam, n) + leadSuffix(inn.battingTeam, n)) + '</span>'; }).join('') + '</div>';
+          if (ytbB.length) body += ytbB.map(function(n){
+            return '<div class="ovc-row ovc-bat-row ytb"><span class="nm ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, n) + esc(leadSuffix(inn.battingTeam, n)) + '</span></span><span class="d1"></span><span class="d2"></span><span class="r"></span><span class="b"></span></div>';
+          }).join('');
         } else if (sec === 'bowling'){
           if (!inn.bowlers.length) body = '<p class="ovc-note">No one has bowled yet.</p>';
           else {
@@ -32142,8 +32169,7 @@
             var bar = tot > 0 ? '<span class="ovc-ps-bar"><i style="width:' + w1 + '%"></i><i class="alt" style="width:' + (100 - w1) + '%"></i></span>' : '<span class="ovc-ps-bar"></span>';
             return '<div class="ovc-row ovc-ps-row' + (pp.current ? ' current' : '') + '"><span class="nm ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, pp.p1) + esc(leadSuffix(inn.battingTeam, pp.p1)) + '</span></span>' + bar + '<span class="nm2 ov-fit-txt"><span>' + ovNameHTML(inn.battingTeam, pp.p2) + esc(leadSuffix(inn.battingTeam, pp.p2)) + '</span></span><span class="r">' + pp.runs + '</span><span class="b">' + pp.balls + '</span></div>';
           }).join('');
-          var ytbP = yetToBatNames(inn);
-          if (ytbP.length) body += '<div class="ovc-sec-lab">Still to Bat</div><div class="ovc-ytb">' + ytbP.map(function(n){ return '<span class="nm">' + esc(dispName(inn.battingTeam, n) + leadSuffix(inn.battingTeam, n)) + '</span>'; }).join('') + '</div>';
+
         } else {
           /* SUMMARY — the reference's summary graphic: one
              green-banded block per innings (top batters |
@@ -32280,18 +32306,25 @@
         var bowlHTML = '<div class="ov-grp"><span class="nm ov-fit-txt"><span>' + esc(bowlName ? dispName(inn.bowlingTeam, bowlName) : '—') + '</span></span>'
           + '<span class="fig"><span class="r">' + bowlerRec.wickets + '-' + bowlerRec.runs + '</span><span class="b">' + oversText(bowlerRec.balls) + '</span></span></div>';
         /* This over's deliveries for the bowling section's own
-           bottom row: the last over group (the over in progress,
-           or the one just completed at an over break), every
-           delivery as it fell — no empty slots for balls still to
-           come. They always sit under the bowler, starting at the
-           bowling section's left edge, whatever the bottom line
-           is showing under the batters. */
+           bottom row: ONLY the over in progress, numbered by
+           the legal-ball count exactly as the scorer centre
+           numbers it (v397 fix) — the last-group pick used to
+           keep the just-finished over's balls under the NEW
+           bowler's name (Sohag showing Riyad's over) until the
+           new over's first ball. A bowler change therefore
+           starts the strip empty, and it fills with this
+           over's own timeline as he bowls. They always sit
+           under the bowler, starting at the bowling section's
+           left edge, whatever the bottom line is showing under
+           the batters; an over bloated with extras (10–12+
+           balls) steps the figures down and spreads them
+           across the section so every ball stays inside it. */
+        var curOverNo = Math.floor((inn.legalBalls || 0) / 6) + 1;
         var groups = groupOvers(inn), overBalls = [];
-        for (var gi = groups.length - 1; gi >= 0; gi--){
-          var del = groups[gi].balls.filter(function(b){ return !b.evt; });
-          if (del.length){ overBalls = del; break; }
+        for (var gi = 0; gi < groups.length; gi++){
+          if (groups[gi].no === curOverNo){ overBalls = groups[gi].balls.filter(function(b){ return !b.evt; }); break; }
         }
-        var chipCls = overBalls.length > 11 ? ' xs' : (overBalls.length > 8 ? ' sm' : '');
+        var chipCls = overBalls.length > 11 ? ' xxs' : (overBalls.length > 9 ? ' xs' : (overBalls.length > 7 ? ' sm' : ''));
         var chipsHTML = '';
         if (overBalls.length){
           chipsHTML = '<div class="ov-balls' + chipCls + '">' + overBalls.map(function(b){
@@ -32358,11 +32391,10 @@
         }
         var batRow2 = cmdItem ? cmdItem.html : (leadHTML + (showStats ? statsHTML : ''));
         /* Full scorecard panel under the bar (see the .ov-card
-           CSS): the admin's manual switch wins; otherwise it
-           appears on its own at the end of an over — while the
-           next bowler is still to bowl — at the innings break
-           and once the match is finished, and goes away when
-           the next over's first legal ball is bowled. */
+           CSS): only what the scorer selects shows (v397) — a
+           Big Screen graphic, the Team Squad switch, or the
+           manual scorecard switch; nothing appears on its own
+           at an over end, the innings break or the finish. */
         var cardHTML = '', fowHTML = '', hideBar = false;
         var gfxKey = (S.ovGraphic && OV_GFX_KEYS.indexOf(S.ovGraphic) > -1) ? S.ovGraphic : '';
         if (gfxKey === 'fow'){
@@ -32408,18 +32440,18 @@
           + '</div>');
         return '<div class="ov-fit"><div class="lowerthird">' + fowHTML + barHTML + cardHTML + '</div></div>';
       }
-      /* Whether the overlay's full scorecard panel is on screen:
-         the admin's manual switch (S.ovCardShow) always wins;
-         the automatic over-end showing can be turned off with
-         S.ovCardAuto (on unless explicitly false). Both flags
-         live in the synced match state, so the scorer's choice
-         reaches the OBS overlay like any other score update. */
+      /* Whether the overlay's full scorecard panel is on screen
+         (v397): ONLY when the scorer selects it — the manual
+         switch (S.ovCardShow). The over-end automatic showing
+         is gone (the owner's call): no panel appears on its
+         own at an over end, the innings break or the finish —
+         whatever the scorer picks (this switch, a Big Screen
+         graphic, the Team Squad switch) is what shows, and
+         nothing else. The flag lives in the synced match
+         state, so the scorer's choice reaches the OBS overlay
+         like any other score update. */
       function overlayCardVisible(inn){
-        if (S.ovCardShow === true) return true;
-        if (S.status === 'finished' || S.status === 'inningsBreak') return true;
-        if (S.ovCardAuto === false) return false;
-        return S.status === 'live' && inn.legalBalls > 0 && inn.legalBalls % 6 === 0
-          && inn.legalBalls < effMaxBalls() && inn.wickets < wicketsLimit();
+        return S.ovCardShow === true;
       }
       function toggleOverlayCard(){
         if (!requireLiveOwner('show the overlay scorecard')) return;
@@ -32427,13 +32459,6 @@
         commit(null, true);
         try { renderAll(false); } catch(e){}
         toast(S.ovCardShow ? '📋 Scorecard is now showing on the overlay' : '📋 Scorecard hidden on the overlay');
-      }
-      function toggleOverlayCardAuto(){
-        if (!requireLiveOwner('change the overlay setting')) return;
-        S.ovCardAuto = (S.ovCardAuto === false);
-        commit(null, true);
-        try { renderAll(false); } catch(e){}
-        toast(S.ovCardAuto ? 'Over-end scorecard on the overlay: ON' : 'Over-end scorecard on the overlay: OFF');
       }
       /* The Team Squad command (v355): the scorer's switch
          (S.ovSquadShow, synced like the other overlay flags)
@@ -32481,11 +32506,10 @@
          above the bar and the bar stays; Summary, Current
          Partnership, Batting Scorecard and Bowling Scorecard
          take the whole screen and the bottom score bar hides
-         while they show (see overlayHTML). (The
-         over-end scorecard is not one of them: it is the Big
-         Screen section's own Over-End Scorecard auto switch,
-         beside the manual Show Scorecard switch — v358 removed
-         the duplicate graphic button that pinned the same panel.)
+         while they show (see overlayHTML). (The rotating
+         scorecard panel is not one of them either: it follows
+         the manual Show Scorecard switch alone — v397 removed
+         its over-end automatic showing.)
          One at a time: the pick lives in the synced
          match state (S.ovGraphic), and the chosen panel replaces
          the scorecard / squad panel under the bar, drawn in the
@@ -32637,8 +32661,11 @@
           var fow = mrFallOfWickets(inn);
           var fowScore = fow.length ? fow[fow.length - 1].score : null;
           var dism = lrec && lrec.out ? dispHowOut(inn.bowlingTeam, lrec.howOut) : '';
-          var innerL = '<div class="ovgfx-line ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, lwName)) + ' — ' + lfig.runs + ' (' + lfig.balls + ')</span></div>'
-            + (dism ? '<div class="ovgfx-sub ov-fit-txt"><span>' + esc(dism) + '</span></div>' : '')
+          /* The dismissal rides on the SAME line, right after
+             the batter's runs and balls (v397, the owner's
+             call): "NAME — 14 (9) — c RIYAD b MIRAZ", however
+             the wicket fell. */
+          var innerL = '<div class="ovgfx-line ov-fit-txt"><span>' + esc(dispName(inn.battingTeam, lwName)) + ' — ' + lfig.runs + ' (' + lfig.balls + ')' + (dism ? ' — ' + dism : '') + '</span></div>'
             + stats([['Wicket', String(inn.wickets)], ['Score at Fall', fowScore !== null ? String(fowScore) : '—'], ['Team Score', inn.runs + '-' + inn.wickets]]);
           return shell('Last Wicket', innerL);
         }
@@ -32922,7 +32949,12 @@
           }
           if (!lwName) return null;
           var lfig = getBatterPeek(inn, lwName);
-          return { html: overlayLineSpan(('LAST WICKET: ' + dispName(inn.battingTeam, lwName) + ' ' + lfig.runs + ' (' + lfig.balls + ')').toUpperCase()) };
+          /* The dismissal follows the runs and balls (v397):
+             "LAST WICKET: NAME 14 (9) — C RIYAD B MIRAZ". */
+          var lrec = null;
+          (inn.batters || []).forEach(function(b){ if (b.name === lwName) lrec = b; });
+          var dism = lrec && lrec.out ? dispHowOut(inn.bowlingTeam, lrec.howOut) : '';
+          return { html: overlayLineSpan(('LAST WICKET: ' + dispName(inn.battingTeam, lwName) + ' ' + lfig.runs + ' (' + lfig.balls + ')' + (dism ? ' — ' + dism : '')).toUpperCase()) };
         }
         if (k === 'extras'){
           var ex = innExtras(inn);
@@ -33013,12 +33045,9 @@
         toast('📺 Bottom line — ' + def.label + ': ' + (on ? 'On' : 'Off'));
       }
       function renderOverlayControls(){
-        var on = S.ovCardShow === true, auto = S.ovCardAuto !== false;
+        var on = S.ovCardShow === true;
         [['ovCardBtn','📋 Show Scorecard on Overlay','📋 Hide Scorecard on Overlay'], ['mcOvCardBtn','📋 Show Scorecard','📋 Hide Scorecard']].forEach(function(cfg){
           var b = $(cfg[0]); if (b) b.textContent = on ? cfg[2] : cfg[1];
-        });
-        [['ovCardAutoBtn'], ['mcOvCardAutoBtn']].forEach(function(cfg){
-          var b = $(cfg[0]); if (b) b.textContent = 'Over-End Scorecard: ' + (auto ? 'On' : 'Off');
         });
         var squadOn = S.ovSquadShow === true;
         [['ovSquadBtn'], ['mcOvSquadBtn']].forEach(function(cfg){
