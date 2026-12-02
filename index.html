@@ -5452,7 +5452,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v395';
+      var APP_VERSION = 'v396';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -14568,10 +14568,6 @@
         if (typeof id === 'number') return String(id);
         return "'" + String(id).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
       }
-      function fixtureIdChipHTML(f){
-        if (!f || f.id == null || f.id === '') return '';
-        return '<button type="button" class="bk-idchip fx" title="Tap to copy this fixture\'s unique ID" onclick="copyIdValue(' + fxIdArg(f.id) + ',\'Fixture ID\')">ID ' + esc(f.id) + '</button>';
-      }
       function fxGenIsSel(name){ return !fxGenSel || fxGenSel[name] !== false; }
       function fxGenSelectedTeams(){
         normalizeTournament();
@@ -19751,7 +19747,6 @@
         return '<div class="ml-row tap"' + mlTapAttrs('openFixtureMatch(\'tournament\',' + fxIdArg(f.id) + ',event)', aria) + '>'
           + mlPill('up') + (tnName ? recentStageLabelHTML(f, tnName) : mlLabel([dmyLabel(f.label), tnName], false))
           + mlTeamLineRef(f.teamA, f.teamB) + mlTeamLineRef(f.teamB, f.teamA)
-          + (fixtureIdChipHTML(f) ? '<div style="margin-top:6px">' + fixtureIdChipHTML(f) + '</div>' : '')
           + '</div>';
       }
       /* Another match in progress alongside the one on the scoring
@@ -21122,7 +21117,6 @@
             + tnVsTitleHTML(f.teamA, f.teamB)
             + stageLabelHTML(matchStageSegs(f))
             + ((f.date || f.time) ? '<div class="note">' + esc([f.date ? fmtDateShort(f.date) : '', f.time || ''].filter(Boolean).join(' • ')) + '</div>' : '')
-            + (fixtureIdChipHTML(f) ? '<div style="margin-top:6px">' + fixtureIdChipHTML(f) + '</div>' : '')
             + '<div class="rowflex" style="margin-top:8px"><button class="btn sm" onclick="startFixture(' + fxIdArg(f.id) + ')">Score This Match →</button><button class="btn ghost sm" onclick="removeFixture(' + fxIdArg(f.id) + ')">Remove</button></div></div>');
         });
         return out.length ? out.join('') : '<p class="note">No matches yet.</p>';
@@ -21161,7 +21155,7 @@
           sbExtraHtml = extraStatsHTML();
           var dFix = dtn.fixtures.filter(function(f){ return !bkFixtureDecided(f) && !fixtureHasResult(f); });
           sbFixHtml = dFix.length
-            ? dFix.map(function(f){ return '<div class="match-row tap"' + mlTapAttrs('openFixtureMatch(\'tournament\',' + fxIdArg(f.id) + ',event)', 'Open fixture: ' + f.teamA + ' vs ' + f.teamB) + '><div class="mr-score num">' + esc(f.teamA) + ' vs ' + esc(f.teamB) + '</div>' + stageLabelHTML(matchStageSegs(f)) + ((f.date || f.time) ? '<div class="note">' + esc([f.date ? fmtDateShort(f.date) : '', f.time || ''].filter(Boolean).join(' • ')) + '</div>' : '') + (fixtureIdChipHTML(f) ? '<div style="margin-top:6px">' + fixtureIdChipHTML(f) + '</div>' : '') + '</div>'; }).join('')
+            ? dFix.map(function(f){ return '<div class="match-row tap"' + mlTapAttrs('openFixtureMatch(\'tournament\',' + fxIdArg(f.id) + ',event)', 'Open fixture: ' + f.teamA + ' vs ' + f.teamB) + '><div class="mr-score num">' + esc(f.teamA) + ' vs ' + esc(f.teamB) + '</div>' + stageLabelHTML(matchStageSegs(f)) + ((f.date || f.time) ? '<div class="note">' + esc([f.date ? fmtDateShort(f.date) : '', f.time || ''].filter(Boolean).join(' • ')) + '</div>' : '') + '</div>'; }).join('')
             : '<p class="note">No fixtures yet.</p>';
           var dFin = tournamentFinalResult();
           var dFinId = dFin ? dFin.match.id : null;
@@ -35856,7 +35850,6 @@
         return '<div class="ml-row tap"' + mlTapAttrs('openFixtureMatch(\'single\',' + fxIdArg(f.id) + ',event)', aria) + '>'
           + mlPill('up') + mlLabel([label], false)
           + mlTeamLineRef(f.teamA, f.teamB) + mlTeamLineRef(f.teamB, f.teamA)
-          + (fixtureIdChipHTML(f) ? '<div style="margin-top:6px">' + fixtureIdChipHTML(f) + '</div>' : '')
           + (meta.length ? '<div class="ml-status muted">' + esc(meta.join(' • ')) + '</div>' : '')
           + '</div>';
       }
