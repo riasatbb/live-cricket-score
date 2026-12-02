@@ -5456,7 +5456,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v392';
+      var APP_VERSION = 'v393';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6680,6 +6680,13 @@
             var v = snap.val(); noteDownload('liveLibrary', v);
             if (v == null) delete asm.top.tournamentsArchive; else asm.top.tournamentsArchive = v;
             scheduleLibApply();
+            /* v393: the missing-tournament restore rules on the
+               SERVER's archive, so it waits for this very load;
+               when the archive lands, give the repairs their
+               chance — after the assembly above has applied, so
+               the ruling reads the archive as the server holds
+               it, not the device's older copy. */
+            setTimeout(function(){ try { repairMatchAttribution(); } catch(e){} }, 600);
           }, function(){ fbArcState.loading = false; });
         } catch(e){ fbArcState.loading = false; }
       }
@@ -15895,14 +15902,28 @@
          name, as it does for any banner-less tournament. A
          tournament the owner DELIBERATELY deleted is never
          resurrected: its delete cascade tombstones its History
-         entries, and tombstoned entries are skipped here. Owner /
-         control side only, signed in, and only once the server's
-         entry set AND the server's archive are both known — the
-         same guards as the sibling repairs — and idempotent: once
-         the tournament is held again, this changes nothing. */
+         entries, and tombstoned entries are skipped here. Signed
+         in, and only once the server's entry set AND the server's
+         archive are both known — and idempotent: once the
+         tournament is held again, this changes nothing.
+         v393: the gate is the signer's OWNERSHIP of the missing
+         tournament's entries, never the session's chrome. v392
+         also demanded a non-viewer session, and that is why it
+         never fired: the owner's everyday app open IS a viewer
+         session (the Viewer app, or a device the viewer link
+         once remembered), so the restore waited for a control-
+         link open that never comes — BBEPL-3 stayed missing
+         while its owner stood signed in. A guest still never
+         writes (no uid, no pass), a signed-in stranger never
+         writes (the per-group check below passes only the
+         Super Admin and the account the entries themselves are
+         stamped with), and the publish itself is the ordinary
+         library write the Rules already limit to entitled
+         accounts — so once the owner's app has opened signed
+         in, the rebuilt tournament sits in the server archive
+         and EVERY app that opens sees it, exactly like BBEPL-2. */
       function repairMissingTournamentFromHistory(){
         if (!S || typeof HIST === 'undefined' || !HIST) return;
-        if (isViewerSession() || !histCanManage()) return;  /* viewers never write */
         if (!histSyncedOnce) return;                        /* the server's entry set is not known yet */
         if (!currentUid()) return;                          /* rebuilding and publishing need the signed-in owner */
         if (tnViewCtx) return;                              /* holder reads double while a tournament is viewed by ID */
@@ -15935,6 +15956,21 @@
           var held = false;
           allTournamentObjs().forEach(function(o){ if (((o.tn.name || '').trim()) === g.name) held = true; });
           if (held) return;
+          /* Only the tournament's own people may restore it
+             (v393): the Super Admin, or the account every
+             surviving entry is stamped with — an unstamped entry
+             names nobody, so it does not block its owner. Anyone
+             else's missing tournament is left for its owner. */
+          var myUid = currentUid();
+          var entitled = false;
+          try { entitled = isSuperAdmin(); } catch(e){}
+          if (!entitled){
+            entitled = g.entries.every(function(item){
+              var o = (item.e && item.e.ownerUid) || '';
+              return !o || o === myUid;
+            });
+          }
+          if (!entitled) return;
           g.entries.sort(function(x, y){ return (x.e.at || parseInt(x.id, 10) || 0) - (y.e.at || parseInt(y.id, 10) || 0); });
           var tn = {
             id: (/^tn\d+$/.test(g.key) ? g.key : ('tn' + Date.now())), name: g.name, venue: '', dates: '',
@@ -21800,6 +21836,15 @@
                  entries this account owns (and unowned ones) that
                  were stranded in the on-device backup publish now. */
               try { flushHistoryPending(); flushHistoryDeletes(); scheduleHistoryRetry(); } catch(e){}
+              /* v393: sign-in landing can be the moment the
+                 missing-tournament restore becomes possible — its
+                 gate is this account's ownership of the entries,
+                 and the History burst that normally triggers the
+                 repairs may already have passed before the account
+                 landed. Idempotent and fully guarded: until
+                 History has synced and the server archive has
+                 been seen, this changes nothing. */
+              try { repairMatchAttribution(); } catch(e){}
               /* Signing in can also un-block a confirmed finish
                  (v324): a finish tapped while signed out completes
                  now that an account is here to file it. */
