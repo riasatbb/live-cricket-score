@@ -3784,9 +3784,7 @@
       .hm-sec-head h3{text-align:left}
       /* Empty states (UI19): the action sits with the message. */
       .empty-act{margin-top:10px}
-      /* Overlay preview zoom (UI15). */
-      body.ov-zoom #overlayStage{zoom:1.9}
-      body.clean-mode .ov-zoomrow{display:none}
+
 </style>
   </head>
   <body>
@@ -4898,7 +4896,6 @@
            the page itself always opens in clean (transparent)
            mode, however it is arrived at. -->
       <section class="view" id="view-overlay">
-        <div class="ov-zoomrow" style="text-align:right;padding:6px 8px"><button type="button" class="btn ghost sm" onclick="toggleOvZoom()">🔍 Zoom preview</button></div>
         <div class="overlay-stage" id="overlayStage"><div id="overlayMain" style="width:100%;display:flex;justify-content:center"></div></div>
       </section>
     </main>
@@ -5471,7 +5468,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v397';
+      var APP_VERSION = 'v400';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -7456,6 +7453,114 @@
           else fbLibAsm.top.tournamentsArchive = deep(payload.tournamentsArchive);
         } catch(e){}
       }
+      /* ---------- library merge-guard (v400) ----------
+         WHY: on 2026-12-03 a stale session — signed in, but holding
+         an old, half-empty copy of the library — published that copy
+         whole over liveLibrary, and in one write the server lost
+         both tournament banners, all 146 player photos, every
+         profile Email link and both tournaments' honours. v394
+         guarded only the session that had SAVED a logo; nothing
+         stopped a DIFFERENT session's empty copy from erasing what
+         the server held. The database Rules cannot tell a stale
+         copy from a fresh one (any signed-in account may write the
+         node), so the guard lives here, on the only two paths that
+         ever set the node — pushLibraryIfChanged and
+         writeSplitState: before a library payload lands, it is
+         merged against the library the server holds RIGHT NOW (one
+         fresh read), under one rule — an empty value never
+         overwrites a non-empty one for the fields a stale copy
+         loses and no edit screen can rebuild: a player's photo,
+         email, nickname, role and jersey (matched by Player ID),
+         the team logos, the current tournament's banner and
+         honours, and every archived tournament's banner and
+         honours (matched by archive ID). Whole collections are
+         guarded the same way: an outgoing EMPTY players /
+         teamLogos / tournamentsArchive list never replaces a
+         non-empty server list, and an archived tournament this
+         session never loaded (the archive loads lazily — see
+         fbArcState) cannot be dropped by its write at all.
+         Everything else in the payload — every real edit, addition
+         and record deletion — lands exactly as before; the guard
+         only fills blanks the server can fill. If the fresh read
+         itself fails, the write goes ahead unmerged rather than
+         stranding a real edit. */
+      function libGuardFillStr(obj, key, srv){
+        if (!obj || !srv) return;
+        if ((obj[key] == null || obj[key] === '') && typeof srv[key] === 'string' && srv[key]) obj[key] = srv[key];
+      }
+      function libGuardMergeTournament(tn, srv){
+        if (!tn || !srv || typeof tn !== 'object' || typeof srv !== 'object') return;
+        libGuardFillStr(tn, 'banner', srv);
+        if (srv.honours && typeof srv.honours === 'object'){
+          if (!tn.honours || typeof tn.honours !== 'object' || Array.isArray(tn.honours)) tn.honours = {};
+          ['winner','runner','player','playerTeam'].forEach(function(k){ libGuardFillStr(tn.honours, k, srv.honours); });
+        }
+      }
+      function libGuardMergePayload(payload, serverLib){
+        if (!payload || !serverLib || typeof serverLib !== 'object') return payload;
+        try {
+          /* players: matched by Player ID — a stale copy's blank
+             profile fields take the server's values; an empty
+             outgoing registry never replaces the server's. */
+          if (Array.isArray(serverLib.players) && serverLib.players.length){
+            if (!Array.isArray(payload.players) || !payload.players.length){
+              payload.players = deep(serverLib.players);
+            } else {
+              var sp = {};
+              serverLib.players.forEach(function(p){ if (p && p.id) sp[p.id] = p; });
+              payload.players.forEach(function(p){
+                var s = (p && p.id) ? sp[p.id] : null;
+                if (!s) return;
+                ['photo','email','nickname','role','jersey'].forEach(function(k){ libGuardFillStr(p, k, s); });
+              });
+            }
+          }
+          /* team logos: an empty outgoing store never replaces
+             the server's logos. */
+          if (Array.isArray(serverLib.teamLogos) && serverLib.teamLogos.length
+              && (!Array.isArray(payload.teamLogos) || !payload.teamLogos.length)){
+            payload.teamLogos = deep(serverLib.teamLogos);
+          }
+          /* the current tournament's banner + honours */
+          if (payload.tournament && serverLib.tournament) libGuardMergeTournament(payload.tournament, serverLib.tournament);
+          /* the archive: entries matched by archive ID. A loaded
+             entry's blank banner / honours take the server's
+             values; an entry this session never loaded stays the
+             server's copy; an empty outgoing archive never
+             replaces the server's. */
+          if (Array.isArray(serverLib.tournamentsArchive) && serverLib.tournamentsArchive.length){
+            if (!Array.isArray(payload.tournamentsArchive) || !payload.tournamentsArchive.length){
+              payload.tournamentsArchive = deep(serverLib.tournamentsArchive);
+            } else {
+              var sa = {};
+              serverLib.tournamentsArchive.forEach(function(a){ if (a && a.id) sa[a.id] = a; });
+              var seenArc = {};
+              payload.tournamentsArchive.forEach(function(a){
+                if (!a || !a.id) return;
+                seenArc[a.id] = 1;
+                var s = sa[a.id];
+                if (s) libGuardMergeTournament(a.data || a, s.data || s);
+              });
+              if (!fbArcState.loaded){
+                serverLib.tournamentsArchive.forEach(function(a){ if (a && a.id && !seenArc[a.id]) payload.tournamentsArchive.push(deep(a)); });
+              }
+            }
+          }
+        } catch(e){}
+        return payload;
+      }
+      /* Read the library the server holds right now and merge the
+         outgoing payload against it (see above). Resolves with the
+         payload to write — merged when the read landed, the bare
+         payload when it did not. */
+      function libGuardedPayload(payload){
+        if (!fbLibRef || fbLibDenied) return Promise.resolve(payload);
+        return fbLibRef.once('value').then(function(snap){
+          var srv = snap ? snap.val() : null;
+          if (srv) noteDownload('liveLibrary', srv);
+          return libGuardMergePayload(payload, srv);
+        }).catch(function(){ return payload; });
+      }
       function pushLibraryIfChanged(){
         if (!fbLibRef || fbLibDenied) return Promise.resolve(false);
         /* The library is written from the folded state (v233):
@@ -7468,12 +7573,20 @@
         if (!h || h === fbColdHash) return Promise.resolve(true);
         fbColdLocalAt = Date.now();
         var payload = cold; payload.libAt = fbColdLocalAt;
-        return fbLibRef.set(payload).then(function(){
-          fbColdHash = h;
-          fbColdState = deep(payload);
-          libAsmNoteLocalWrite(payload);
-          refreshConfirmedState();
-          return true;
+        /* v400: the payload passes the merge-guard before it lands
+           (see libGuardMergePayload) — the merged payload is what
+           actually reaches the server, so it is also what this
+           session's signature and confirmed state adopt; the echo
+           of the write then brings the guarded values into S
+           itself, and no later push can re-blank them. */
+        return libGuardedPayload(payload).then(function(merged){
+          return fbLibRef.set(merged).then(function(){
+            fbColdHash = coldHashOf(coldPartOf(merged));
+            fbColdState = deep(merged);
+            libAsmNoteLocalWrite(merged);
+            refreshConfirmedState();
+            return true;
+          });
         }).catch(function(err){
           if (err && /permission/i.test(err.message || '')) fbLibDenied = true;
           return false;
@@ -7514,20 +7627,28 @@
         }
         var cold = coldPartOf(full);
         var payload = cold; payload.libAt = Date.now(); fbColdLocalAt = payload.libAt;
-        return fbLibRef.set(payload).then(function(){
-          fbColdHash = coldHashOf(cold);
-          fbColdState = deep(payload);
-          libAsmNoteLocalWrite(payload);
-          return writeHotForState(full, opts);
-        }, function(err){
-          if (err && /permission/i.test(err.message || '')){
-            /* Rules do not allow the library node yet: fall back to
-               the legacy whole-state write — liveMatch still holds
-               everything, exactly as before the split. */
-            fbLibDenied = true;
-            return fbRef.set(full);
-          }
-          throw err;
+        /* v400: a whole-state publish passes the same merge-guard
+           as the library push (see libGuardMergePayload) — a seed,
+           re-sync or delete publish from a stale session cannot
+           blank the server's banners, photos, emails or honours
+           either. The permission fallback below is unchanged: it
+           still answers the LIBRARY write's rejection. */
+        return libGuardedPayload(payload).then(function(merged){
+          return fbLibRef.set(merged).then(function(){
+            fbColdHash = coldHashOf(coldPartOf(merged));
+            fbColdState = deep(merged);
+            libAsmNoteLocalWrite(merged);
+            return writeHotForState(full, opts);
+          }, function(err){
+            if (err && /permission/i.test(err.message || '')){
+              /* Rules do not allow the library node yet: fall back to
+                 the legacy whole-state write — liveMatch still holds
+                 everything, exactly as before the split. */
+              fbLibDenied = true;
+              return fbRef.set(full);
+            }
+            throw err;
+          });
         }).then(function(){
           if (fbLibDenied) fbHotState = deep(full);
           refreshConfirmedState();
@@ -15709,6 +15830,94 @@
         try { repairOrphanedTournamentResults(); } catch(e){}
         try { repairAbandonedTournamentResults(); } catch(e){}
         try { repairMissingTournamentFromHistory(); } catch(e){}
+        try { healLibraryFromRecords(); } catch(e){}
+      }
+      /* ---------- library self-heal from the permanent records (v400) ----------
+         The 2026-12-03 wipe (see libGuardMergePayload) emptied
+         fields the library itself cannot get back — but two of
+         them survive in the permanent records:
+         - a player's profile Email is carried by the player
+           snapshots filed inside History entries (playersSnapshot
+           has always included it), and
+         - an archived tournament's Winner / Runner-Up are decided
+           by its own Final record, which the archive still holds.
+         This heal fills ONLY empty fields, ONLY from those
+         records, and only when the record book is unambiguous: an
+         email heals onto a player when every snapshot agrees on
+         the pairing — one email for this player, claimed by no
+         other player — so a snapshot carrying a stale email on
+         the wrong player blocks the heal instead of guessing.
+         Player of the Tournament is NOT healed: no single record
+         decides it, and the podium derives it live from the
+         tournament statistics anyway. Banners and photos are NOT
+         healed either — no record carries them; they return only
+         when a device that still holds them (the owner's phone
+         cache / backup) next publishes the library, and the
+         merge-guard then keeps them. Runs on the repair tick,
+         signed-in control side only, and is idempotent — once a
+         field is filled it is never touched again. The commit it
+         ends with publishes through the merge-guard like every
+         other library write. */
+      function healLibraryFromRecords(){
+        if (!S || typeof HIST === 'undefined' || !HIST) return;
+        if (isViewerSession() || !currentUid()) return;
+        if (tnViewCtx) return;
+        var changed = false;
+        /* profile Emails, from the History snapshots */
+        if (histSyncedOnce){
+          var byPid = {}, byEmail = {};
+          Object.keys(HIST).forEach(function(id){
+            var e = HIST[id];
+            (Array.isArray(e && e.players) ? e.players : []).forEach(function(sp){
+              if (!sp || !sp.id || !sp.email) return;
+              var em = normEmail(sp.email);
+              if (!em) return;
+              (byPid[sp.id] = byPid[sp.id] || {})[em] = 1;
+              (byEmail[em] = byEmail[em] || {})[sp.id] = 1;
+            });
+          });
+          ensurePlayerArrays();
+          S.players.forEach(function(p){
+            if (!p || !p.id || p.email) return;
+            var ems = Object.keys(byPid[p.id] || {});
+            if (ems.length !== 1) return;
+            if (Object.keys(byEmail[ems[0]] || {}).length !== 1) return;
+            p.email = ems[0];
+            changed = true;
+          });
+        }
+        /* archived honours, from each archive's own Final — the
+           same ruling the podium uses (bracket Final first, else a
+           result designated stage 'F'; abandoned or tied Finals
+           decide nothing, so their honours stay blank). */
+        if (fbArcState.loaded){
+          tournamentsArchive().forEach(function(a){
+            var d = a && a.data;
+            if (!d || !Array.isArray(d.matches)) return;
+            if (!d.honours || typeof d.honours !== 'object' || Array.isArray(d.honours)) d.honours = { winner: '', runner: '', player: '', playerTeam: '' };
+            if (d.honours.winner) return;
+            var fin = null;
+            if (d.bracket && Array.isArray(d.bracket.matches)){
+              var bm = null;
+              d.bracket.matches.forEach(function(x){ if (x && (x.isFinal || x.stage === 'F')) bm = x; });
+              if (bm) d.matches.forEach(function(m){
+                if (m && m.bracketId === bm.id && m.innings && m.innings.length >= 2 && !m.abandoned && !/abandon/i.test(m.resultText || '')) fin = m;
+              });
+            }
+            if (!fin) d.matches.forEach(function(m){
+              if (m && m.stage === 'F' && m.innings && m.innings.length >= 2 && !m.abandoned && !/abandon/i.test(m.resultText || '')) fin = m;
+            });
+            if (!fin) return;
+            var w = '';
+            try { w = matchWinner(fin); } catch(e){}
+            if (!w || w === 'Tie') return;
+            var loser = (fin.innings[0].battingTeam === w) ? fin.innings[1].battingTeam : fin.innings[0].battingTeam;
+            d.honours.winner = w;
+            if (!d.honours.runner && loser) d.honours.runner = loser;
+            changed = true;
+          });
+        }
+        if (changed) commit('Library records restored', true);
       }
       /* Toss facts the owner supplied himself for matches whose
          own records lost them (v228). The BBEPL-2 Final's history
@@ -20215,8 +20424,19 @@
            — the aggregate then spans the whole server-verified
            book (10/51/6), on a first load and on every reload,
            while the book itself is not re-downloaded. */
+        /* v400: with no player resolved yet, the dashes are only
+           the true answer once the identity has had its full
+           chance — the registry read AND the record book both
+           synced and searched (fetchOwnProfile latches its email
+           only then). Until that moment the card shows '…', the
+           same loading state the figures themselves use, instead
+           of dashes that read as "no profile linked" while the
+           link is still being looked for. */
+        var idPending = !pid && (!histSyncedOnce || ownProfileFetchFor !== normEmail(authUser.email || ''));
         var stats = !pid
-          ? stat('—', 'Matches') + stat('—', 'Runs') + stat('—', 'Wickets')
+          ? (idPending
+              ? stat('…', 'Matches') + stat('…', 'Runs') + stat('…', 'Wickets')
+              : stat('—', 'Matches') + stat('—', 'Runs') + stat('—', 'Wickets'))
           : (!(histSyncedOnce && (histCacheVerified || histFullLoaded))
               ? stat('…', 'Matches') + stat('…', 'Runs') + stat('…', 'Wickets')
               : (rec
@@ -23001,6 +23221,25 @@
         if (ownProfileFetch && ownProfileFetch.email === em) return { player: ownProfileFetch.player, team: ownProfileFetch.team };
         return null;
       }
+      /* v400: resolve a signed-in account's player from the
+         History snapshots when the registry itself cannot answer
+         (see fetchOwnProfile). Returns the snapshot record only
+         when exactly ONE player claims the email across the whole
+         book — an email two players claim (a stale snapshot)
+         resolves nobody, rather than pinning the wrong profile
+         onto the account. */
+      function playerFromHistoryByEmail(em){
+        if (!em || typeof HIST === 'undefined' || !HIST) return null;
+        var claim = {};
+        Object.keys(HIST).forEach(function(id){
+          var e = HIST[id];
+          (Array.isArray(e && e.players) ? e.players : []).forEach(function(sp){
+            if (sp && sp.id && normEmail(sp.email) === em) claim[sp.id] = sp;
+          });
+        });
+        var ids = Object.keys(claim);
+        return ids.length === 1 ? claim[ids[0]] : null;
+      }
       function fetchOwnProfile(){
         var em = (authUser && authUser.email) ? normEmail(authUser.email) : '';
         if (!em || !fbLibRef || fbLibDenied) return;
@@ -23022,9 +23261,44 @@
           if (gotPlayers == null && gotIds == null){ ownProfileFetchFor = ''; return; }   /* nothing came back at all (offline / refused): unlatch so a reconnect retries */
           var player = null;
           asArray(gotPlayers).forEach(function(p){ if (!player && p && normEmail(p.email) === em) player = p; });
-          if (!player){ ownProfileFetch = null; return; }   /* no profile carries this Gmail — the card's dashes are then the true answer */
+          if (!player){
+            /* v400: the registry copy on the server may itself be
+               the damaged one — the 2026-12-03 wipe stripped every
+               profile Email out of liveLibrary, so a fresh session
+               found no email link at all and the card sat on dashes
+               forever, while the owner's phone (whose local
+               registry kept the Email) showed the figures. The
+               permanent record book still carries the link: every
+               History entry files a player snapshot, email
+               included. Resolve the identity from there — the same
+               email tie, never a name match — when exactly one
+               player claims this Gmail across the whole book. */
+            try { player = playerFromHistoryByEmail(em); } catch(e){ player = null; }
+          }
+          if (!player){
+            ownProfileFetch = null;
+            /* Unlatch while the book is still syncing: the
+               snapshots that carry the link may not have arrived
+               yet, and the post-sync retry (reconcileHistoryKeys'
+               verified step) must get its chance to resolve the
+               identity instead of the dashes standing as the
+               session's final answer. */
+            if (!histSyncedOnce) ownProfileFetchFor = '';
+            return;
+          }
           var team = '', ids = asArray(gotIds);
           for (var i = 0; i < ids.length; i++){ var m = ids[i]; if (m && m.id === player.id){ team = m.t || ''; if ((m.n || '') === player.name) break; } }
+          if (!team){
+            /* The identity came from the record book: its own
+               playerIds mappings carry the team the same way. */
+            try {
+              Object.keys(HIST || {}).forEach(function(hid){
+                if (team) return;
+                var he = HIST[hid];
+                (Array.isArray(he && he.playerIds) ? he.playerIds : []).forEach(function(mm){ if (!team && mm && mm.id === player.id) team = mm.t || ''; });
+              });
+            } catch(e){}
+          }
           ownProfileFetch = { email: em, player: player, team: team };
           try { renderLiveHome(); } catch(e){}
         }
@@ -24067,6 +24341,11 @@
             histReconcileBusy = false;
             saveHistLocal();
             try { renderHistory(); } catch(e){}
+            /* v400: the whole book is now on the device — the
+               moment the own-profile identity can be resolved from
+               its snapshots even when the registry's Email link is
+               missing on the server (see fetchOwnProfile). */
+            try { fetchOwnProfile(); } catch(e){}
             /* v320: reconciliation completing is the moment the
                book is known — the home Profile card settles with
                it (its '…' state resolves) even when nothing was
@@ -33224,13 +33503,6 @@
         fitOvQueued = true;
         if (window.requestAnimationFrame) requestAnimationFrame(fitOverlay);
         else setTimeout(fitOverlay, 30);
-      }
-      /* UI fix (v390): a zoomed in-app preview so Big Screen graphic
-         names and scores can be proofread on a phone — the TV render
-         itself is untouched, and the toggle row hides in clean mode. */
-      function toggleOvZoom(){
-        document.body.classList.toggle('ov-zoom');
-        scheduleFitOverlay();
       }
       window.addEventListener('resize', scheduleFitOverlay);
       /* Scale fix (v390): a viewer tab left open in the background
