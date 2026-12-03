@@ -5468,7 +5468,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v400';
+      var APP_VERSION = 'v401';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -15834,7 +15834,7 @@
       }
       /* ---------- library self-heal from the permanent records (v400) ----------
          The 2026-12-03 wipe (see libGuardMergePayload) emptied
-         fields the library itself cannot get back — but two of
+         fields the library itself cannot get back — but some of
          them survive in the permanent records:
          - a player's profile Email is carried by the player
            snapshots filed inside History entries (playersSnapshot
@@ -15857,33 +15857,66 @@
          signed-in control side only, and is idempotent — once a
          field is filled it is never touched again. The commit it
          ends with publishes through the merge-guard like every
-         other library write. */
+         other library write.
+         v401 extends the same heal to the three other profile
+         fields the snapshots carry — nickname, role and jersey.
+         The owner asked for them back for everyone (2026-12-03);
+         photos he re-uploads himself, as no record carries them.
+         These three are keyed by Player ID alone (a role or a
+         jersey number is legitimately shared by many players, so
+         the email's no-other-claimant rule does not apply): when
+         every snapshot agrees on one value it heals; when they
+         disagree — a jersey number changed between matches — the
+         value from the most recently finished match wins, as the
+         library's last recorded state before the wipe. */
       function healLibraryFromRecords(){
         if (!S || typeof HIST === 'undefined' || !HIST) return;
         if (isViewerSession() || !currentUid()) return;
         if (tnViewCtx) return;
         var changed = false;
-        /* profile Emails, from the History snapshots */
+        /* profile fields, from the History snapshots */
         if (histSyncedOnce){
-          var byPid = {}, byEmail = {};
+          var byPid = {}, byEmail = {}, profBest = {};
           Object.keys(HIST).forEach(function(id){
             var e = HIST[id];
+            var at = (e && e.at) || 0;
             (Array.isArray(e && e.players) ? e.players : []).forEach(function(sp){
-              if (!sp || !sp.id || !sp.email) return;
-              var em = normEmail(sp.email);
-              if (!em) return;
-              (byPid[sp.id] = byPid[sp.id] || {})[em] = 1;
-              (byEmail[em] = byEmail[em] || {})[sp.id] = 1;
+              if (!sp || !sp.id) return;
+              if (sp.email){
+                var em = normEmail(sp.email);
+                if (em){
+                  (byPid[sp.id] = byPid[sp.id] || {})[em] = 1;
+                  (byEmail[em] = byEmail[em] || {})[sp.id] = 1;
+                }
+              }
+              /* v401: nickname / role / jersey — keep the value
+                 from the most recently finished match carrying one */
+              ['nickname','role','jersey'].forEach(function(f){
+                var v = sp[f];
+                if (v == null) return;
+                v = String(v).trim();
+                if (!v) return;
+                var rec = (profBest[sp.id] = profBest[sp.id] || {})[f];
+                if (!rec || at >= rec.at) (profBest[sp.id])[f] = { v: v, at: at };
+              });
             });
           });
           ensurePlayerArrays();
           S.players.forEach(function(p){
-            if (!p || !p.id || p.email) return;
-            var ems = Object.keys(byPid[p.id] || {});
-            if (ems.length !== 1) return;
-            if (Object.keys(byEmail[ems[0]] || {}).length !== 1) return;
-            p.email = ems[0];
-            changed = true;
+            if (!p || !p.id) return;
+            if (!p.email){
+              var ems = Object.keys(byPid[p.id] || {});
+              if (ems.length === 1 && Object.keys(byEmail[ems[0]] || {}).length === 1){
+                p.email = ems[0];
+                changed = true;
+              }
+            }
+            var pb = profBest[p.id];
+            if (pb){
+              ['nickname','role','jersey'].forEach(function(f){
+                if (!p[f] && pb[f] && pb[f].v){ p[f] = pb[f].v; changed = true; }
+              });
+            }
           });
         }
         /* archived honours, from each archive's own Final — the
