@@ -267,6 +267,12 @@
       .conn-label{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
       .conn-timer{flex:0 0 46px;width:46px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       .conn-timer[hidden]{display:none}
+      /* v402: the pill's own Retry button — always reachable while
+         Firebase is not live, so a stuck connection never needs the
+         (removed) big panel or the collapsed Setup card to recover. */
+      .conn-retry{flex:0 0 auto;margin-left:auto;font:inherit;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;white-space:nowrap}
+      .conn-retry[hidden]{display:none}
+      .conn-retry:active{transform:scale(.96)}
       .conn.on{background:#e3f4e9;border-color:#9ed3ae;color:#14532d}
       @media (prefers-color-scheme: dark){.conn.on{background:#173527;color:#9fe6bb;border-color:#2c5c40}}
 
@@ -3797,7 +3803,7 @@
             <small>by Riasat Ali</small>
           </div>
         </div>
-        <span class="conn" id="connPill"><span class="conn-label" id="connLabel">● Local Mode — Live across tabs in this browser</span><span class="conn-timer" id="connTimer" hidden aria-hidden="true"></span></span>
+        <span class="conn" id="connPill"><span class="conn-label" id="connLabel">● Local Mode — Live across tabs in this browser</span><span class="conn-timer" id="connTimer" hidden aria-hidden="true"></span><button type="button" class="conn-retry" id="connRetry" onclick="retryFirebaseConnection()" title="Reconnect to Firebase now">↻ Retry</button></span>
         <div class="top-actions">
           <button type="button" class="search-btn" id="homeSearchBtn" aria-label="Search players, teams and tournaments" onclick="openSearch()">🔍</button>
         <div class="dots-wrap">
@@ -5468,7 +5474,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v401';
+      var APP_VERSION = 'v402';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -5669,6 +5675,30 @@
          one), the .info/connected listener, and the auto-retry chain. */
       var fbStage = 'idle', fbStageAt = Date.now(), fbStatusDetail = '', fbActiveCfg = null, fbConnRef = null;
       var fbRetryCount = 0, fbRetryTimer = null, fbRetryAt = 0, fbRetryStopped = false;
+      /* Mid-session outage state (v402): fbSocketUp mirrors the last
+         .info/connected value (null = not known yet). A live session
+         whose socket drops used to keep the green "Firebase Live"
+         pill until a push happened to fail, and nothing retried or
+         re-sent anything. Now the drop is named (fbDownCause), the
+         pill shows it with its own Retry button, an unbounded
+         reconnect loop (60 s cap) runs while the socket is down,
+         and every commit scored meanwhile is counted in
+         fbPendingBalls and flushed the moment the socket returns. */
+      var fbSocketUp = null, fbDownSince = 0, fbDownCause = '', fbDownUiTimer = null;
+      var fbPendingBalls = 0;
+      var fbReconnectTimer = null, fbReconnectCount = 0, fbReinitDone = false;
+      /* Short, honest name for WHY the connection is down — shown
+         on the pill itself, not buried in the collapsed Setup card.
+         Kept brief: the pill is one line on a phone. */
+      function fbCauseName(err){
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'no internet on this device';
+        var code = (err && err.code) ? String(err.code) : '';
+        var msg = (err && err.message) ? String(err.message) : String(err || '');
+        if (/permission|PERMISSION_DENIED/i.test(code + ' ' + msg)) return 'database rules denied access';
+        if (/network|fetch|internet|offline|disconnected|socket|timeout|timed out/i.test(msg)) return 'network connection lost';
+        if (/library/i.test(msg)) return 'Firebase library failed to load';
+        return msg ? ('error: ' + msg.slice(0, 60)) : 'connection dropped';
+      }
       /* Startup grace (v237): the red "Firebase problem" state is
          reserved for a connection that has GENUINELY failed — an
          automatic retry has already been spent, or the whole startup
@@ -5814,9 +5844,14 @@
            Local Mode, while connecting, and on error. */
         var dot = $('brandDot'); if (dot) dot.classList.toggle('on', mode === 'live');
         pill.classList.remove('on'); pill.classList.remove('err');
-        if (mode === 'live'){ setConnPill('● Firebase Live — Everyone online is watching', false); pill.classList.add('on'); }
+        /* v402: the pill carries its own Retry button in every
+           not-live state (connecting, error, local, socket down) —
+           recovery never depends on a panel elsewhere on the page. */
+        var rbtn = $('connRetry'); if (rbtn) rbtn.hidden = (mode === 'live');
+        if (mode === 'live'){ fbDownCause = ''; setConnPill('● Firebase Live — Everyone online is watching', false); pill.classList.add('on'); }
         else if (mode === 'connecting'){ setConnPill((fbStage === 'lib-loading') ? '● Loading the Firebase library…' : (fbStage === 'db-waiting') ? '● Connected — loading the live match…' : '● Connecting to Firebase…', true); }
-        else if (mode === 'error'){ setConnPill('● Firebase problem — viewers may not be updating', false); pill.classList.add('err'); }
+        else if (mode === 'down'){ setConnPill('● Connection lost (' + (fbDownCause || 'connection dropped') + ') — reconnecting…', false); pill.classList.add('err'); }
+        else if (mode === 'error'){ setConnPill('● Firebase problem' + (fbDownCause ? ' — ' + fbDownCause : '') + ' — viewers may not be updating', false); pill.classList.add('err'); }
         else { setConnPill('● Local Mode — Live across tabs in this browser', false); }
         if (detail){
           fbStatusDetail = detail;
@@ -5826,8 +5861,14 @@
       }
       function showFirebaseError(err, where){
         var msg = (err && err.message) ? err.message : String(err || 'unknown error');
+        /* v402: name the cause on the pill itself, and if the
+           session was live, start the reconnect loop — a failed
+           push mid-match is exactly the stuck red banner the
+           scorer reported, and it must heal on its own. */
+        if (!fbDownCause) fbDownCause = fbCauseName(err);
         setConnStatus('error', '⚠️ Firebase ' + where + ' failed: ' + msg + ' — your score is backed up on this device and scoring can continue, but viewers will not update until Firebase works again. Check the connection and the database rules, then reconnect.');
         if (!fbErrorShown){ fbErrorShown = true; toast('⚠️ Firebase problem — viewers may not be updating. Score is backed up on this device.'); }
+        if (fbReady && fbSocketUp === false) scheduleFbReconnect();
       }
       /* ---------- always-visible connection panel + auto-retry ----------
          The detailed status text used to live only in #fbStatus, inside
@@ -5893,6 +5934,7 @@
         setFbStage('lib-failed');
         if (fbErrorAllowed()){
           fbConnecting = false; fbReady = false; setPadLocked(false);
+          fbDownCause = 'Firebase library failed to load';
           setConnStatus('error', '⚠️ The Firebase library could not be loaded from any mirror — viewers will not update until it loads. Scoring continues in Local Mode, backed up on this device. It retries on its own — check the internet connection; the status line at the top shows when it is live again.');
           toast('⚠️ Firebase library failed to load — Local Mode');
         } else {
@@ -5934,8 +5976,13 @@
       }
       var FB_RETRY_DELAYS = [5000, 10000, 20000, 30000, 60000, 60000];
       function scheduleFbRetry(){
-        if (fbRetryStopped || fbReady || fbRetryTimer || fbRetryCount >= FB_RETRY_DELAYS.length){ try { renderConnPanel(); } catch(e){} return; }
-        var delay = FB_RETRY_DELAYS[fbRetryCount];
+        /* v402: the chain never gives up — once the backoff table
+           is spent it keeps retrying every 60 s for as long as the
+           app stays open (the Nov 27 offer: unbounded auto-retry
+           capped at 60 s). It still stops the moment Firebase is
+           ready, or on a deliberate disconnect (fbRetryStopped). */
+        if (fbRetryStopped || fbReady || fbRetryTimer){ try { renderConnPanel(); } catch(e){} return; }
+        var delay = FB_RETRY_DELAYS[Math.min(fbRetryCount, FB_RETRY_DELAYS.length - 1)];
         fbRetryAt = Date.now() + delay;
         fbRetryTimer = setTimeout(function(){
           fbRetryTimer = null; fbRetryAt = 0;
@@ -5945,10 +5992,110 @@
         }, delay);
         try { renderConnPanel(); } catch(e){}
       }
+      /* ---------- mid-session outage: reconnect loop + offline queue (v402) ----------
+         Runs only while a session that WAS live has lost its socket
+         (fbReady && fbSocketUp === false). Attempts nudge the SDK
+         back online (goOnline); if the socket is still down after
+         ~90 s of trying, ONE full re-init with the same config is
+         attempted — its first snapshot re-runs the existing
+         firstLiveSnapshot logic, which re-publishes this session's
+         offline work (fbLocalDirty) instead of adopting the older
+         server state over it. The loop is unbounded, capped at one
+         attempt per 60 s, and stops the moment the socket returns. */
+      var FB_RECONNECT_DELAYS = [5000, 10000, 20000, 30000, 60000];
+      function scheduleFbReconnect(){
+        if (!fbReady || fbSocketUp !== false || fbReconnectTimer) return;
+        var delay = FB_RECONNECT_DELAYS[Math.min(fbReconnectCount, FB_RECONNECT_DELAYS.length - 1)];
+        fbReconnectTimer = setTimeout(function(){
+          fbReconnectTimer = null;
+          fbReconnectAttempt(false);
+        }, delay);
+      }
+      function fbReconnectAttempt(manual){
+        if (!fbReady || fbSocketUp !== false) return;
+        fbReconnectCount++;
+        try { if (fbApp) fbApp.database().goOnline(); } catch(e){}
+        if (!fbReinitDone && fbActiveCfg && (Date.now() - (fbDownSince || Date.now()) > 90000)){
+          fbReinitDone = true;
+          try { initFirebaseWithConfig(deep(fbActiveCfg.cfg), fbActiveCfg.isDefault); return; }
+          catch(e){ fbDownCause = fbCauseName(e); }
+        }
+        if (!manual) scheduleFbReconnect();
+      }
+      /* Send everything scored while the socket was down. The push
+         is whole-state (the guarded hot-slot / legacy transaction),
+         so ONE push carries every queued ball; fbLocalDirty is what
+         authorises it over the older server state, and the push's
+         own success path refreshes the confirmed state. The count
+         is cleared only once the push is under way, and the scorer
+         is told the queued balls went out. */
+      function flushOfflineQueue(){
+        if (!fbReady || fbSocketUp !== true) return;
+        if (!fbLocalDirty && fbPendingBalls <= 0) return;
+        var n = fbPendingBalls;
+        fbPendingBalls = 0;
+        try { pushToFirebase(); } catch(e){}
+        /* pushToFirebase is fire-and-forget; if the library half is
+           denied it falls back internally, and a failed hot push
+           surfaces through showFirebaseError, which re-arms this
+           queue via fbLocalDirty still being set — so only claim
+           success in the toast when a push was actually attempted. */
+        if (n > 0) toast('✓ Back online — ' + n + ' ball' + (n === 1 ? '' : 's') + ' scored offline sent to Firebase');
+      }
+      /* The socket dropped mid-session. Balls scored from here are
+         queued (see commit), not lost. The outage is announced on
+         the pill only if it lasts past a short grace (4 s) — a
+         sub-second flap flushes its queue silently on return and
+         never flashes the red banner. A hidden tab is exempt: the
+         viewer-mode visibility handler parks its own connection on
+         purpose, and the scorer's app going to the background is
+         not an outage anyone can act on. */
+      function onFbSocketDown(){
+        if (fbDownSince) return;
+        fbDownSince = Date.now();
+        fbReinitDone = false;
+        fbDownCause = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'no internet on this device' : 'connection to Firebase dropped';
+        if (document.hidden) return;
+        fbDownUiTimer = setTimeout(function announceFbDown(){
+          fbDownUiTimer = null;
+          if (!fbReady || fbSocketUp !== false) return;
+          /* Still hidden when the grace elapsed: check again in a
+             few seconds instead of announcing to a screen nobody
+             is looking at (or never announcing at all). */
+          if (document.hidden){ fbDownUiTimer = setTimeout(announceFbDown, 4000); return; }
+          setConnStatus('down', '⚠️ Connection to Firebase lost (' + fbDownCause + ') — scoring continues on this device and every ball is queued; it reconnects on its own and sends the queued balls when it is back. Viewers are not updating meanwhile.');
+          scheduleFbReconnect();
+        }, 4000);
+      }
+      function onFbSocketUp(){
+        var wasDown = !!fbDownSince;
+        if (fbDownUiTimer){ clearTimeout(fbDownUiTimer); fbDownUiTimer = null; }
+        if (fbReconnectTimer){ clearTimeout(fbReconnectTimer); fbReconnectTimer = null; }
+        fbReconnectCount = 0; fbDownSince = 0; fbReinitDone = false;
+        if (!wasDown) return;
+        if (fbReady){
+          setConnStatus('live', '✅ Firebase reconnected — the live match is syncing again and everyone online is watching.');
+          flushOfflineQueue();
+        }
+      }
       function retryFirebaseConnection(){
         if (fbRetryTimer){ clearTimeout(fbRetryTimer); fbRetryTimer = null; }
         fbRetryAt = 0; fbRetryCount = 0; fbRetryStopped = false;
         toast('↻ Reconnecting to Firebase…');
+        /* Mid-session outage: the config and listeners are all in
+           place — nudge the socket back now and restart the loop,
+           instead of tearing the connection down for a full retry. */
+        if (fbReady && fbSocketUp === false){
+          if (fbReconnectTimer){ clearTimeout(fbReconnectTimer); fbReconnectTimer = null; }
+          fbReconnectCount = 0;
+          fbReconnectAttempt(true);
+          scheduleFbReconnect();
+          try { renderConnPanel(); } catch(e){}
+          return;
+        }
+        /* Live but an error is showing (e.g. one push was refused):
+           re-send whatever is still owed. */
+        if (fbReady){ flushOfflineQueue(); try { renderConnPanel(); } catch(e){} return; }
         fbRetryAttempt();
         try { renderConnPanel(); } catch(e){}
       }
@@ -21535,6 +21682,16 @@
            what may later seed or re-sync an empty/older database, so
            a merely-restored backup can never be republished. */
         if (!fbReady) fbLocalDirty = true;
+        /* v402: a commit scored while the socket is down is QUEUED,
+           not just backed up — it counts into fbPendingBalls, marks
+           the session's work dirty (so no older server state may be
+           adopted over it), and flushOfflineQueue() sends the whole
+           state — every queued ball in it — the moment the socket
+           returns. pushToFirebase() below still runs: the SDK may
+           deliver it itself if the drop was only a flap, and the
+           reconnect flush is a guarded transaction, so a ball can
+           never be written twice or lost between the two paths. */
+        else if (fbSocketUp === false){ fbLocalDirty = true; fbPendingBalls++; }
         saveLocalBackup();
         renderAll(true);
         if (bc){ try { bc.postMessage({ type:'state', state: tnFoldedState() }); } catch(e){} }
@@ -21639,6 +21796,13 @@
         fbIsDefault = !!isDefault;
         fbActiveCfg = { cfg: deep(cfg), isDefault: !!isDefault };
         fbRetryStopped = false;
+        /* v402: a fresh connection starts with a clean outage slate
+           (fbPendingBalls survives on purpose — balls queued during
+           the outage that forced this re-init are still owed, and
+           the first snapshot's fbLocalDirty flush sends them). */
+        fbSocketUp = null; fbDownSince = 0; fbDownCause = ''; fbReconnectCount = 0; fbReinitDone = false;
+        if (fbReconnectTimer){ clearTimeout(fbReconnectTimer); fbReconnectTimer = null; }
+        if (fbDownUiTimer){ clearTimeout(fbDownUiTimer); fbDownUiTimer = null; }
         setFbStage('db-connecting');
         fbReady = false; fbConnecting = true; fbErrorShown = false;
         fbConnectStartAt = Date.now();
@@ -21677,6 +21841,12 @@
           var myConnRef = fbConnRef;
           myConnRef.on('value', function(snap){
             if (fbConnRef !== myConnRef) return;
+            /* v402: track the socket itself, not only pushes — a
+               mid-session drop is named on the pill, retried on
+               its own, and balls scored during it are queued and
+               flushed on return (onFbSocketDown / onFbSocketUp). */
+            if (snap && snap.val() === true){ fbSocketUp = true; try { onFbSocketUp(); } catch(e){} }
+            else if (snap && snap.val() === false){ var wasUp402 = (fbSocketUp === true); fbSocketUp = false; if (wasUp402 && fbReady){ try { onFbSocketDown(); } catch(e){} } }
             if (snap && snap.val() === true && fbConnecting && !fbReady) setFbStage('db-waiting');
             /* The socket is (back) up: a match filed while offline
                may have lost its queued write (the web SDK does not
@@ -21945,6 +22115,7 @@
           fbConnecting = false;
           setFbStage('timeout');
           setPadLocked(false);
+          fbDownCause = 'Firebase did not answer in 25s';
           setConnStatus('error', '⚠️ Firebase did not answer in time — scoring is unlocked in Local Mode and every ball is backed up on this device, but viewers will not update until Firebase responds. It keeps retrying on its own — check the internet connection; the status line at the top shows when it is live again.');
           toast('⚠️ Firebase is not responding — Local Mode. Score is backed up on this device.');
           scheduleFbRetry();
@@ -21977,6 +22148,7 @@
         } catch(e){
           fbConnecting = false; fbReady = false; setPadLocked(false);
           setFbStage('error');
+          fbDownCause = fbCauseName(e);
           setConnStatus('error', 'Connection failed: ' + e.message + ' — running in Local Mode; scoring is backed up on this device only.');
           scheduleFbRetry();
         }
@@ -22002,6 +22174,7 @@
         } catch(e){
           fbConnecting = false; fbReady = false; setPadLocked(false);
           setFbStage('error');
+          fbDownCause = fbCauseName(e);
           setConnStatus('local', 'Firebase auto-connect failed (' + e.message + ') — running in Local Mode; scoring is backed up on this device only. It retries on its own, or you can paste a config in Firebase Setup and tap Connect.');
           scheduleFbRetry();
         }
@@ -22027,6 +22200,10 @@
            panel's Retry button (or Connect) starts it again. */
         if (fbRetryTimer){ clearTimeout(fbRetryTimer); fbRetryTimer = null; }
         fbRetryAt = 0; fbRetryStopped = true;
+        /* v402: the outage machinery stops with the connection. */
+        if (fbReconnectTimer){ clearTimeout(fbReconnectTimer); fbReconnectTimer = null; }
+        if (fbDownUiTimer){ clearTimeout(fbDownUiTimer); fbDownUiTimer = null; }
+        fbSocketUp = null; fbDownSince = 0; fbDownCause = ''; fbPendingBalls = 0; fbReconnectCount = 0;
         setFbStage('idle');
         fbRef=null; fbApp=null; fbIsDefault=false; fbReady=false; fbConnecting=false;
         fbConfirmedState = null; fbServerSeen = false;
@@ -33548,6 +33725,29 @@
           if (!fbApp || !document.body || !document.body.classList.contains('viewer-mode')) return;
           if (document.hidden) fbApp.database().goOffline();
           else fbApp.database().goOnline();
+        } catch(e){}
+      });
+      /* v402: the device's own internet state names the cause
+         faster than any socket timeout — when the browser itself
+         reports offline, a live session's outage is announced as
+         "no internet on this device" (the .info/connected drop
+         follows on its own and runs the same queue + reconnect
+         machinery); when the internet returns, the reconnect loop
+         gets an immediate nudge instead of waiting out its backoff. */
+      window.addEventListener('offline', function(){
+        try {
+          if (fbReady && fbSocketUp !== false){ fbSocketUp = false; onFbSocketDown(); }
+          else if (fbReady && fbSocketUp === false){ fbDownCause = 'no internet on this device'; }
+        } catch(e){}
+      });
+      window.addEventListener('online', function(){
+        try {
+          if (fbReady && fbSocketUp === false){
+            if (fbReconnectTimer){ clearTimeout(fbReconnectTimer); fbReconnectTimer = null; }
+            fbReconnectCount = 0;
+            fbReconnectAttempt(true);
+            scheduleFbReconnect();
+          }
         } catch(e){}
       });
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ scheduleFitOverlay(); });
