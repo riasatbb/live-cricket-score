@@ -5474,7 +5474,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v402';
+      var APP_VERSION = 'v403';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -17724,9 +17724,11 @@
       }
       function tpPartnershipsOf(m, inn){
         var batters = inn.batters || [];
-        /* Retired Out notes stay in the list: no delivery was bowled,
-           but the stand ended there, exactly as at a wicket ball. */
-        var balls = (inn.balls || []).filter(function(b){ return b && (!b.evt || retiredOutName(b)); });
+        /* Retired Out and Retired Hurt notes stay in the list: no
+           delivery was bowled, but the stand ended there — a retired
+           out exactly as at a wicket ball, a retired hurt without
+           counting as a wicket. */
+        var balls = (inn.balls || []).filter(function(b){ return b && (!b.evt || retiredOutName(b) || retiredHurtName(b)); });
         if (batters.length < 2 || !balls.length) return [];
         var order = batters.map(function(b){ return b.name; });
         var segs = [], nextIn = 2;
@@ -17741,7 +17743,7 @@
           if (!cur) return;
           if (bl.evt){
             segs.push(cur);
-            var rOutN = retiredOutName(bl);
+            var rOutN = retiredOutName(bl) || retiredHurtName(bl); /* either note ends the stand; the survivor keeps batting */
             var rRem = (cur.a === rOutN) ? cur.b : cur.a;
             cur = null;
             var rNb = order[nextIn++];
@@ -32340,9 +32342,11 @@
          uses; the stand's own balls are legal deliveries only. */
       function inningsPartnerships(inn){
         var batters = inn.batters || [];
-        /* Retired Out notes stay in the list: no delivery was bowled,
-           but the stand ended there, exactly as at a wicket ball. */
-        var balls = (inn.balls || []).filter(function(b){ return b && (!b.evt || retiredOutName(b)); });
+        /* Retired Out and Retired Hurt notes stay in the list: no
+           delivery was bowled, but the stand ended there — a retired
+           out exactly as at a wicket ball, a retired hurt without
+           counting as a wicket. */
+        var balls = (inn.balls || []).filter(function(b){ return b && (!b.evt || retiredOutName(b) || retiredHurtName(b)); });
         if (batters.length < 2 || !balls.length) return [];
         var order = batters.map(function(b){ return b.name; });
         var segs = [], nextIn = 2;
@@ -32357,7 +32361,7 @@
           if (!cur) return;
           if (bl.evt){
             segs.push(cur);
-            var rOutN = retiredOutName(bl);
+            var rOutN = retiredOutName(bl) || retiredHurtName(bl); /* either note ends the stand; the survivor keeps batting */
             var rRem = (cur.a === rOutN) ? cur.b : cur.a;
             cur = null;
             var rNb = order[nextIn++];
@@ -32515,9 +32519,12 @@
          record exactly like the tournament statistics do: the pair
          is tracked from the start / crease announcements and the
          batting order, runs and balls accumulate ball by ball
-         (extras count in the stand's runs; wides and no-balls add
-         no ball), and a wicket — or a retired-hurt note — closes
-         the stand. The last, unbroken stand is flagged current. */
+         (extras count in the stand's runs; the stand's balls are
+         legal deliveries only, though a no-ball still counts as a
+         ball faced by the batter, as in the tournament
+         statistics), and a wicket — or a retired-hurt note —
+         closes the stand. The last, unbroken stand is flagged
+         current. */
       function overlayPartnerships(inn){
         var rawBalls = inn.balls || [];
         var arrivals = [];
@@ -32566,7 +32573,8 @@
           if (x.batter){
             if (!stand.bat[x.batter]) stand.bat[x.batter] = { runs: 0, balls: 0 };
             stand.bat[x.batter].runs += batterRunsOnBall(t2);
-            if (isLegalDelivery(t2)){ stand.bat[x.batter].balls++; stand.balls++; }
+            if (isLegalDelivery(t2) || /^Nb/.test(t2)) stand.bat[x.batter].balls++; /* a no-ball is a ball faced by the batter… */
+            if (isLegalDelivery(t2)) stand.balls++; /* …but the stand's ball count stays legal deliveries only, as in the scorecard partnership figures */
           }
           if (isWicketBall(x)){
             closeStand(false);
@@ -33950,6 +33958,17 @@
         if (m) return m[1];
         return (b.dismissal === 'retired' && b.outName) ? b.outName : '';
       }
+      /* A Retired Hurt is likewise a feed note ("X retired hurt."):
+         no delivery was bowled and no wicket fell, but the batter
+         left the crease, so the partnership stand ends there and a
+         new one begins with the replacement — the split every
+         partnership builder applies. Returns the batter's name, or
+         '' for any other record. */
+      function retiredHurtName(b){
+        if (!b || b.evt !== 'note') return '';
+        var m = /^(.+) retired hurt\.$/.exec(String(b.text || ''));
+        return m ? m[1] : '';
+      }
       function parseBallRuns(text){
         var t = String(text || '');
         if (/^\d+$/.test(t)) return parseInt(t, 10);
@@ -34071,8 +34090,10 @@
       /* Partnership = runs and balls SINCE THE LAST WICKET, rebuilt
          from the ball record — not the current pair's whole-innings
          totals, which used to keep counting the previous partnership's
-         runs after a wicket fell. Balls = legal deliveries since the
-         last wicket (wides / no-balls add runs but no ball). */
+         runs after a wicket fell. A retired hurt ends the stand too
+         (without counting as a wicket), so the count restarts there
+         as well. Balls = legal deliveries since the stand began
+         (wides / no-balls add runs but no ball). */
       function partnershipFigures(inn){
         var runs = 0, balls = 0;
         var all = inn.balls || [];
@@ -34081,6 +34102,7 @@
           var rec = all[i];
           if (rec.evt){
             if (retiredOutName(rec)) break; /* a Retired Out ended the previous partnership without a ball being bowled */
+            if (retiredHurtName(rec)) break; /* a Retired Hurt ended the previous partnership too — the stand splits there, though no wicket fell */
             continue;
           }
           if (isWicketBall(rec)) break; /* the wicket ball ended the previous partnership */
