@@ -5474,7 +5474,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v404';
+      var APP_VERSION = 'v405';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -20313,7 +20313,9 @@
         /* Most recent first. Completed results are gathered from
            EVERY tournament this device holds — the open one and
            the archived ones (v225) — each row labelled below with
-           its OWN tournament's name (resOwnerName). A tournament's
+           its OWN tournament's name (resOwnerName), and from
+           permanent History (v405, merged in below), which is
+           where finished Single Matches live. A tournament's
            matches used to vanish from this list the moment another
            tournament was opened, because only the open tournament's
            results were read. The same match filed under two
@@ -20335,17 +20337,68 @@
           });
         });
         var results = resOrder.map(function(k){ return resById[k]; });
+        /* v405: completed matches ALSO come from permanent History.
+           A finished Single Match lives only there — it has no
+           tournament to hold it — so reading the tournaments alone
+           left just the one latest Single Match (lastFinishedSingle)
+           in this list, and every earlier Single Match vanished from
+           Recent the moment another one finished (the owner's
+           report: the Shornotara-B match was in Past Matches but
+           missing from Recent). Confirmed History entries join the
+           same pool, deduplicated by match id against the tournament
+           copies — the tournament's own copy wins, since it carries
+           the holder the stage label is computed from — and the
+           whole pool is then sorted newest first, Single and
+           tournament matches in ONE serial (the owner's rule).
+           histSorted() yields only Firebase-confirmed entries, so
+           the viewer rule (server data only) holds; a tombstoned
+           match is in neither source. A History entry for the match
+           on the pad right now is always skipped: while it is being
+           scored (or reopened) its live row above already shows it,
+           and once it is finished its own finished row heads the
+           completed group — the filed copy must never sit beside
+           either. (History ids are strings and the pad's are
+           numbers, so this compares as strings; the strict filter
+           below remains the backstop for the tournament copies.) */
+        try {
+          histSorted().forEach(function(e){
+            if (!e || e.id == null) return;
+            var k = String(e.id);
+            if (k in resById) return;
+            if (typeof isHistGone === 'function' && isHistGone(k)) return;
+            if (k === String(S.matchId) || (S.archivedMatchId != null && k === String(S.archivedMatchId))) return;
+            var isTnE = e.matchKind === 'tournament' || !!e.tournamentName || !!e.tournamentId;
+            var rec = e;
+            if (e.matchKind !== 'single' && e.matchKind !== 'tournament'){
+              rec = {}; Object.keys(e).forEach(function(kk){ rec[kk] = e[kk]; });
+              rec.matchKind = isTnE ? 'tournament' : 'single';
+            }
+            resById[k] = rec; resOrder.push(k);
+            resOwnerName[k] = isTnE ? (e.tournamentName || '') : '';
+            var eo = (isTnE && typeof e.tournamentId === 'string' && e.tournamentId) ? tournamentForKey(e.tournamentId) : null;
+            resOwnerTn[k] = eo ? (eo.tn || null) : null;
+          });
+          results = resOrder.map(function(k){ return resById[k]; });
+        } catch(e){}
         results.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
         if (S.status === 'finished'){
           results = results.filter(function(m){ return m.id !== S.archivedMatchId && m.id !== S.matchId; });
         }
         /* The most recent finished Single Match stays in the list
            until another one finishes — starting a new match must not
-           make it vanish from the viewer home. (A match the scorer
-           deleted from history is not shown here either.) */
+           make it vanish from the viewer home. Its permanent History
+           record (merged into the pool above) is the copy listed
+           whenever it has arrived; this slot is only the fallback
+           for the gap before that record lands, and it joins the
+           same newest-first sort instead of jumping the queue.
+           (A match the scorer deleted from history is not shown
+           here either.) */
         var lastFin = S.lastFinishedSingle;
         if (lastFin && String(lastFin.id) !== String(S.matchId) && !(typeof isHistGone === 'function' && isHistGone(String(lastFin.id)))){
-          results = [lastFin].concat(results.filter(function(m){ return String(m.id) !== String(lastFin.id); }));
+          if (!results.some(function(m){ return String(m.id) === String(lastFin.id); })){
+            results = [lastFin].concat(results);
+            results.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
+          }
         }
         results = results.slice(0, 6);
         var resultRows = [];
