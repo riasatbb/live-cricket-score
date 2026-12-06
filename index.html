@@ -5474,7 +5474,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v403';
+      var APP_VERSION = 'v404';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -10866,6 +10866,26 @@
       }
 
       function ballLabel(inn){ return oversText(inn.legalBalls); }
+      /* The number printed in front of a delivery is the UPCOMING
+         delivery's number: legal balls already bowled in the innings
+         plus one, in oversText form. A legal delivery's own number
+         is the same figure (it IS that delivery), so one rule covers
+         every ball — 0.1 at the start of an over, 0.4 after three
+         legal balls — and a wide or no-ball bowled at that point
+         carries that same upcoming number, never 0.0 or the bare
+         count of legal balls already bowled. Renderers derive the
+         label from the ball sequence through this helper instead of
+         trusting the stored one, so matches scored before this rule
+         show corrected labels too. */
+      function deliveryLabels(inn){
+        var map = new Map(), legal = 0;
+        ((inn && inn.balls) || []).forEach(function(b){
+          if (!b || b.evt) return;
+          map.set(b, oversText(legal + 1));
+          if (isLegalDelivery(b.text)) legal++;
+        });
+        return map;
+      }
       function pushBall(inn, text, cls, overNo, extraFields){
         /* Record who bowled and who faced this ball, so the ball-by-ball
            commentary can read "Bowler to Batter" like a real feed. Called
@@ -10875,8 +10895,13 @@
            the legal-ball count moved), so grouping never has to guess
            it back from the score. No length cap: trimming at 120 balls
            silently deleted the start of any 20-over innings with
-           extras, and corrupted the over summaries built from it. */
-        var rec = { over: oversText(inn.legalBalls), overNo: (typeof overNo === 'number' ? overNo : (Math.floor(inn.legalBalls / 6) + 1)), text: text, cls: cls || '', bowler: inn.bowler || '', batter: inn.striker || '' };
+           extras, and corrupted the over summaries built from it.
+           The stored label follows the same upcoming-delivery rule
+           as deliveryLabels: callers advance legalBalls BEFORE
+           recording a legal delivery, so its count already includes
+           that ball; a wide / no-ball leaves the count standing, so
+           its label is the count plus one. */
+        var rec = { over: isLegalDelivery(text) ? oversText(inn.legalBalls) : oversText(inn.legalBalls + 1), overNo: (typeof overNo === 'number' ? overNo : (Math.floor(inn.legalBalls / 6) + 1)), text: text, cls: cls || '', bowler: inn.bowler || '', batter: inn.striker || '' };
         if (extraFields) for (var k in extraFields) rec[k] = extraFields[k];
         if (!Array.isArray(inn.balls)) inn.balls = []; /* heal a record Firebase dropped while it was empty */
         inn.balls.push(rec);
@@ -26645,9 +26670,10 @@
       }
       function archFeedHTML(inn){
         if (!(inn.balls || []).length) return '<p class="note">No ball-by-ball recorded.</p>';
+        var labels = deliveryLabels(inn);
         return inn.balls.slice().reverse().map(function(b){
           if (b.evt) return '<div class="hist-item"><span></span><b>' + esc(b.text) + '</b></div>';
-          return '<div class="hist-item"><span>Over ' + esc(b.over) + '</span><b>' + esc(b.text) + '</b></div>';
+          return '<div class="hist-item"><span>Over ' + esc(labels.get(b) || b.over) + '</span><b>' + esc(b.text) + '</b></div>';
         }).join('');
       }
       /* ---------- archived match in the live-match interface ----------
@@ -29442,7 +29468,7 @@
           score += parseBallRuns(b.text);
           if (isWicketBall(b)){
             n++;
-            out.push({ score: score, n: n, name: b.outName || '', over: b.over || '' });
+            out.push({ score: score, n: n, name: b.outName || '', over: oversText(legalBefore + 1) });
           }
           if (isLegalDelivery(b.text)) legalBefore++;
         });
@@ -30316,7 +30342,7 @@
             return;
           }
           var g = groupFor(Math.floor(legalBefore / 6) + 1);
-          g.rows.push({ rec: rec, idx: idx });
+          g.rows.push({ rec: rec, idx: idx, lab: oversText(legalBefore + 1) });
           g.runs += parseBallRuns(rec.text);
           if (isLegalDelivery(rec.text)) legalBefore++;
         });
@@ -30330,7 +30356,7 @@
             var rec = r.rec;
             var who = esc(dispIn(e.nicknames, inn.bowlingTeam, rec.bowler)) + ' to ' + esc(dispIn(e.nicknames, inn.battingTeam, rec.batter));
             html += '<button type="button" class="be-ball' + ((beCtx.changedKey === item.key && beCtx.changedIdx === r.idx) ? ' be-changed' : '') + '" onclick="beEditBall(' + r.idx + ')">'
-              + '<span class="be-lab">' + esc(rec.over || '') + '</span>'
+              + '<span class="be-lab">' + esc(r.lab || rec.over || '') + '</span>'
               + '<span class="be-main"><span class="be-who">' + who + '</span><span class="be-out">' + ballOutcomeHTML(rec.text)
               + (rec.wkt && rec.howOut ? ' <span style="color:var(--muted)">(' + esc(rec.howOut) + ')</span>' : '')
               + '</span></span>'
@@ -30813,7 +30839,8 @@
         var sub = '';
         if (!ed.isNew){
           var rec = (inn.balls || [])[ed.idx];
-          sub = (rec && rec.over ? 'Ball ' + rec.over + ' — ' : '') + esc(dispIn(e.nicknames, inn.bowlingTeam, rec ? rec.bowler : '')) + ' to ' + esc(dispIn(e.nicknames, inn.battingTeam, rec ? rec.batter : ''));
+          var recLab = rec ? (deliveryLabels(inn).get(rec) || rec.over || '') : '';
+          sub = (recLab ? 'Ball ' + recLab + ' — ' : '') + esc(dispIn(e.nicknames, inn.bowlingTeam, rec ? rec.bowler : '')) + ' to ' + esc(dispIn(e.nicknames, inn.battingTeam, rec ? rec.batter : ''));
         }
         var runsLabel = f.type === 'wide' ? 'Extra runs run' : (f.type === 'bye' ? 'Byes' : (f.type === 'legbye' ? 'Leg byes' : (f.type === 'noball+bye' ? 'Byes on the no ball' : (f.type === 'noball+legbye' ? 'Leg byes on the no ball' : 'Runs off the bat'))));
         var h = '<div class="be-form"><h3>' + title + '</h3>' + (sub ? '<p class="be-fsub">' + sub + '</p>' : '')
@@ -30968,7 +30995,8 @@
         var item = beCtx.items[beCtx.tab];
         var rec = (item.work.balls || [])[beCtx.edit.idx];
         if (!rec) return;
-        askVerify('Delete this ball?', (rec.over ? 'Ball ' + rec.over + ' — ' : '') + 'this delivery is removed and the innings is rebuilt without it.', function(){
+        var recLab = deliveryLabels(item.work).get(rec) || rec.over || '';
+        askVerify('Delete this ball?', (recLab ? 'Ball ' + recLab + ' — ' : '') + 'this delivery is removed and the innings is rebuilt without it.', function(){
           item.work.balls.splice(beCtx.edit.idx, 1);
           beCtx.dirty = true;
           beCtx.edit = null; beCtx.form = null;
@@ -33783,9 +33811,10 @@
         if (histPage < 0) histPage = 0;
         var start = histPage * HIST_PAGE_SIZE;
         var pageBalls = all.slice(start, start + HIST_PAGE_SIZE);
+        var labels = deliveryLabels(inn);
         var items = pageBalls.map(function(b){
           if (b.evt) return '<div class="hist-item"><span></span><b>' + esc(b.text) + '</b></div>';
-          return '<div class="hist-item"><span>Over ' + esc(b.over) + '</span><b>' + esc(b.text) + '</b></div>';
+          return '<div class="hist-item"><span>Over ' + esc(labels.get(b) || b.over) + '</span><b>' + esc(b.text) + '</b></div>';
         }).join('');
         if (pages <= 1) return items;
         return items
@@ -34965,10 +34994,14 @@
              the very ball he fell — for matches scored before this
              existed too, since nothing new is stored. */
           var dismFig = new Map();
+          var lblFig = new Map();
+          var lblLegal = 0;
           var replayBat = {};
           (innX.batters || []).forEach(function(bb){ if (bb && bb.name && !replayBat[bb.name]) replayBat[bb.name] = { runs: 0, balls: 0 }; });
           (innX.balls || []).forEach(function(rb){
             if (rb.evt) return;
+            lblFig.set(rb, oversText(lblLegal + 1));
+            if (isLegalDelivery(rb.text)) lblLegal++;
             var rst = rb.batter || '';
             if (rst){
               if (!replayBat[rst]) replayBat[rst] = { runs: 0, balls: 0 };
@@ -35027,7 +35060,7 @@
               }
               var who = (b.bowler && b.batter) ? '<b>' + plLink(innX.bowlingTeam, b.bowler) + '</b> to <b>' + plLink(innX.battingTeam, b.batter) + '</b>, ' : '';
               var dism = (isWicketBall(b) && b.howOut) ? ' — ' + (b.outName ? (plLink(innX.battingTeam, b.outName) + ', ') : '') + esc(b.howOut) + (dismFig.get(b) ? ' ' + dismFig.get(b) : '') : '';
-              return '<div class="cb-comm-row"><span class="cb-comm-over">' + esc(b.over) + '</span><span class="cb-comm-text">' + who + ballOutcomeHTML(b.text) + dism + '</span></div>';
+              return '<div class="cb-comm-row"><span class="cb-comm-over">' + esc(lblFig.get(b) || b.over) + '</span><span class="cb-comm-text">' + who + ballOutcomeHTML(b.text) + dism + '</span></div>';
             }).join('');
           }
           return feed;
