@@ -2114,7 +2114,7 @@
       .atn-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);color:var(--ink);cursor:pointer;font-family:inherit;margin-bottom:10px}
       .atn-row:active{transform:scale(.99)}
       .atn-row:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-      .atn-thumb{flex:none;width:52px;height:52px;border-radius:12px;object-fit:cover;display:block}
+      .atn-thumb{flex:none;width:52px;height:52px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-sizing:border-box;display:block}
       .atn-thumb-art{background:linear-gradient(120deg,#0a4630,#0e7a6d);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px}
       .atn-main{flex:1;min-width:0}
       .atn-name{display:block;font-size:16.5px;font-weight:800;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3869,7 +3869,7 @@
       <!-- ================= ALL TOURNAMENTS: SEARCH / CREATE / LIST ================= -->
       <section class="view" id="view-alltn">
         <div class="clean-top">
-          <button type="button" class="clean-back" onclick="setView('live')" aria-label="Back to home">🔙</button>
+          <button type="button" class="clean-back" onclick="alltnBack()" aria-label="Back">🔙</button>
           <h2>Tournaments</h2>
         </div>
         <div class="card">
@@ -3925,7 +3925,7 @@
           <button type="button" class="console-opt myteams-entry co-teams" onclick="setView('myteams')">
             <span class="co-title">👥 All Teams</span><span class="co-sub">Squads, players and team logos</span>
           </button>
-          <button type="button" class="console-opt co-tournament" onclick="setView('tournaments')">
+          <button type="button" class="console-opt co-tournament" onclick="openConsoleTournaments()">
             <span class="co-title">🏆 Tournament</span><span class="co-sub">Fixtures, points table and statistics</span>
           </button>
           <button type="button" class="console-opt co-history" onclick="setView('history')">
@@ -4119,19 +4119,14 @@
         </div>
       </section>
 
-      <!-- ================= TOURNAMENTS: PICK OR CREATE ================= -->
-      <section class="view" id="view-tournaments">
-        <div class="clean-top">
-          <button type="button" class="clean-back" onclick="setView('console')" aria-label="Back to Scorer Console">🔙</button>
-          <h2>Tournaments</h2>
-        </div>
-        <div class="authbar-slot"></div>
-        <div class="card">
-          <h2>🏆 Tournaments</h2>
-          <button type="button" class="btn" onclick="createTournament()">➕ Create Tournament</button>
-          <div id="tnList" style="margin-top:16px"></div>
-        </div>
-      </section>
+      <!-- ================= TOURNAMENTS: ONE UNIFIED LIST =================
+           v406: the old console Tournaments page (view-tournaments)
+           is gone — there is exactly ONE Tournaments screen, the
+           unified list at view-alltn, and every door that used to
+           open the console page (the Console button, the Tournament
+           segment, #tournaments, returns from Edit Info / Select
+           Winner) lands there instead: setView maps 'tournaments'
+           to 'alltn'. -->
 
       <!-- ================= RESUME SCORING: ALL LIVE MATCHES ================= -->
       <section class="view" id="view-resume">
@@ -5474,7 +5469,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v405';
+      var APP_VERSION = 'v406';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -20736,7 +20731,7 @@
         try {
           var tn = S.tournament;
           if (tn && tn.present !== false && tournamentHasContent(tn)) items.push({ kind: 'current', tn: tn });
-          tournamentsArchive().slice().reverse().forEach(function(a){ if (a && a.data && (a.data.name || a.name)) items.push({ kind: 'arc', id: a.id, tn: a.data }); });
+          tournamentsArchive().slice().reverse().forEach(function(a){ if (a && a.data && (a.data.name || a.name)) items.push({ kind: 'arc', id: a.id, tn: a.data, at: a.at || 0 }); });
         } catch(e){}
         homeTnTargets = items;
         var head = '<div class="hm-sec"><div class="hm-sec-head"><h3>Tournaments</h3>'
@@ -20910,7 +20905,23 @@
         adminEnterControl();
         openLiveMatchPage(id);
       }
+      /* The ONE Tournaments screen (v406): the unified list at
+         view-alltn serves everyone — viewers arriving from the
+         home Tournaments section, and the scorer side arriving
+         from the Console / the Tournament segment (setView maps
+         the old 'tournaments' view name here). Its Back returns
+         to where the screen was opened FROM: the Live Matches
+         home for the viewer door, the Scorer Console for the
+         console doors. */
+      var atnReturnView = 'live';
+      function alltnBack(){ setView(atnReturnView === 'console' ? 'console' : 'live'); }
+      function openConsoleTournaments(){
+        atnReturnView = 'console';
+        try { renderLiveHome(); } catch(e){}
+        setView('alltn');
+      }
       function openAllTournaments(){
+        atnReturnView = 'live';
         try { renderLiveHome(); } catch(e){}
         setView('alltn');
       }
@@ -20945,19 +20956,24 @@
         var rows = items.map(function(t, i){
           var d = t.tn || {};
           var nm = d.name || 'Tournament';
-          var sub = d.dates || d.season || '';
-          if (!sub){
-            var tc = (d.teams || []).length, mc = (d.matches || []).length;
-            sub = tc + (tc === 1 ? ' team' : ' teams') + ' • ' + mc + (mc === 1 ? ' match' : ' matches') + ' played';
-          }
-          var meta = [d.venue || '', sub].filter(Boolean).join(' • ');
+          /* One card carries BOTH lists' information (v406): the
+             viewer list's logo, venue and dates, plus the old
+             console list's archive line — team and completed-match
+             counts, the tournament's admin, and (for archived
+             tournaments) the date it was saved. */
+          var line1 = [d.venue || '', d.dates || d.season || ''].filter(Boolean).join(' • ');
+          var tc = (d.teams || []).length, mc = (d.matches || []).length;
+          var line2 = tc + (tc === 1 ? ' team' : ' teams') + ' • ' + mc + (mc === 1 ? ' match' : ' matches') + ' completed'
+            + (d.ownerName ? ' • Admin: ' + d.ownerName : '')
+            + (t.kind === 'arc' && t.at ? ' • Saved ' + fmtDMY(t.at) : '');
           var thumb = d.banner
             ? '<img class="atn-thumb" src="' + esc(d.banner) + '" alt="" loading="lazy" />'
             : '<span class="atn-thumb atn-thumb-art" aria-hidden="true">🏆</span>';
           return '<button type="button" class="atn-row" onclick="atnOpenTournament(' + i + ')" aria-label="Open ' + esc(nm) + '">'
             + thumb
             + '<span class="atn-main"><span class="atn-name">' + esc(nm) + '</span>'
-            + (meta ? '<span class="atn-sub">' + esc(meta) + '</span>' : '')
+            + (line1 ? '<span class="atn-sub">' + esc(line1) + '</span>' : '')
+            + '<span class="atn-sub">' + esc(line2) + '</span>'
             + '</span><span class="atn-chev" aria-hidden="true">›</span></button>';
         }).join('');
         list.innerHTML = '<h3 class="atn-listhead">Tournament List</h3>' + rows;
@@ -37470,37 +37486,17 @@
          (tnEditDelete → deleteCurrentTournament, which re-checks
          ownership before anything is removed). */
       function renderTournamentList(){
-        var el = $('tnList'); if (!el) return;
-        try { normalizeTournament(); } catch(e){}
-        var tn = S.tournament || { name:'', teams:[], matches:[] };
-        function meta(t){
-          return (t.teams || []).length + ((t.teams || []).length === 1 ? ' team' : ' teams') + ' • ' + (t.matches || []).length + ((t.matches || []).length === 1 ? ' match' : ' matches') + ' completed' + (t.ownerName ? ' • Admin: ' + t.ownerName : '');
-        }
-        /* No current tournament (after a delete): an honest empty
-           state instead of a CURRENT row — a deleted tournament
-           must never be replaced by a fresh seeded one. */
-        var html = '';
-        if (tn.present === false){
-          html = '<div class="tn-row"><div class="tn-pick" style="cursor:default">'
-            + '<span><span class="tp-name">No tournament yet — Create Tournament</span>'
-            + '<span class="tp-meta">There is no current tournament.</span></span>'
-            + '</div></div>';
-        } else {
-          html = '<div class="tn-row"><button type="button" class="tn-pick" onclick="openCurrentTournament()">'
-            + '<span><span class="tp-name">' + esc(tn.name || 'Tournament') + '</span>'
-            + '<span class="tp-meta">' + esc(meta(tn)) + '</span></span></button>'
-            + '</div>';
-        }
-        var arc = tournamentsArchive().slice().reverse();
-        html += arc.map(function(a){
-          var d = a.data || {};
-          var date = a.at ? fmtDMY(a.at) : '';
-          return '<div class="tn-row"><button type="button" class="tn-pick" onclick="openArchivedTournament(\'' + esc(a.id) + '\')">'
-            + '<span><span class="tp-name">' + esc(a.name || d.name || 'Tournament') + '</span>'
-            + '<span class="tp-meta">' + esc(meta(d)) + (date ? ' • Saved ' + esc(date) : '') + '</span></span></button>'
-            + '</div>';
-        }).join('');
-        el.innerHTML = html;
+        /* v406: the console Tournaments list this used to paint
+           (tnList — with its "No tournament yet — Create
+           Tournament / There is no current tournament." row
+           whenever no CURRENT tournament existed, even while
+           archived tournaments sat right below it) is gone:
+           there is one Tournaments screen, the unified
+           view-alltn list, whose "No tournaments yet." empty
+           state shows only when there is truly no current AND
+           no archived tournament. Every refresh that used to
+           repaint the old list repaints that screen instead. */
+        try { renderAllTournaments(); } catch(e){}
       }
 
       /* ---------- home search (v142) ----------
@@ -37718,11 +37714,19 @@
         return v === 'home' ? (location.pathname + location.search) : '#' + v;
       }
       function setSegment(seg){
-        if (seg==='tournament'){ setView('tournaments'); }
+        if (seg==='tournament'){ atnReturnView = 'console'; setView('tournaments'); }
         else if (seg==='single'){ setView('console'); }
         else { setView('home'); }
       }
       function setView(v){
+        /* One Tournaments screen (v406): the old console list
+           page (view-tournaments) no longer exists — every door
+           that used to open it (Console button, Tournament
+           segment, #tournaments, Back from a tournament opened
+           on the scorer side, returns from Edit Info / Select
+           Winner / Create) lands on the unified Tournaments
+           list (view-alltn) instead. */
+        if (v === 'tournaments') v = 'alltn';
         /* The Scorer Console is the Super Admin's page alone
            (v289, owner's rule): a signed-in account that is not
            the Super Admin never lands on it, whichever door it
@@ -37816,7 +37820,7 @@
            ghost guard for the same reason. */
         if (v==='live'){ try { liveDiscovery(false); } catch(e){} try { renderLiveHome(); } catch(e){} }
         if (v==='allmatches'){ try { renderAllMatches(); } catch(e){} }
-        if (v==='alltn'){ try { renderAllTournaments(); } catch(e){} }
+        if (v==='alltn'){ try { renderLiveHome(); } catch(e){} try { renderAllTournaments(); } catch(e){} }
         document.querySelectorAll('.vtab').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-view')===v); });
         var segBar = $('segmentBar'); if (segBar) segBar.hidden = !currentSegment;
         var tabs = $('singleTabs'); if (tabs) tabs.hidden = !isSingle;
@@ -37935,7 +37939,8 @@
         if (v === 'openmatch'){ omBackTap(); return true; }
         if (v === 'myteams' || v === 'tournaments' || v === 'resume' || v === 'scorer'){ setView('console'); return true; }
         if (v === 'admins'){ setView('console'); return true; }
-        if (v === 'allmatches' || v === 'alltn'){ setView('live'); return true; }
+        if (v === 'allmatches'){ setView('live'); return true; }
+        if (v === 'alltn'){ alltnBack(); return true; }
         if (v === 'adminadd' || v === 'adminlist'){ setView('admins'); return true; }
         if (v === 'admindetail'){ maBackToList(); return true; }
         /* home / live / console: landing pages with no on-screen
