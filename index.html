@@ -5469,7 +5469,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v407';
+      var APP_VERSION = 'v409';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -6814,6 +6814,74 @@
       var fbLibCacheGate = null;  /* {libAt, payload} read from the device cache at connect */
       var libCacheSavedAt = 0;
       var fbArcState = { loaded: false, loading: false, lastTry: 0 };
+      /* ---------- on-demand viewer reads (v408, gap closed v409) ----------
+         The owner's rule: a viewer session downloads only what
+         the page in front of it shows. Opening the app fetches
+         the homepage's own data — the live list, the library's
+         small keys, the team logos and the open tournament, and
+         the History KEY SET, which confirms the device cache
+         without downloading a single entry (v409: the key
+         reconciliation's fetch of missing entries is capped at
+         ZERO while a viewer has not opened a History surface —
+         v408 still topped up the newest 10 on entry). Everything else
+         arrives when its part is opened: the player registry
+         (the photo-heavy library part) with the first surface
+         that reads it, the History entry listeners with the
+         first History / Search / All Matches visit, the
+         matchSessions stream with the Open Match page — and
+         that stream drops again when the page is left. Data
+         already on the device is served from the caches
+         (ccLibCacheV1, the History book) and never re-downloaded
+         whole: once a part is attached, only the entries that
+         actually change travel. The control side and the
+         overlay are untouched — every gate below answers false
+         for them, and crossing to the control side
+         (ensureFullSync) lifts every deferral at once. */
+      var libPlayersDemanded = false;  /* a player-registry surface has opened this session */
+      var histDemanded = false;        /* a History surface has opened this session */
+      var histLazyCap = false;         /* this connection's History sync is keys-only (viewer, not yet demanded) */
+      var fbSessionHold = false;       /* the matchSessions stream must stay attached (control side) */
+      function viewerLazyMode(){
+        if (typeof ovPollMode === 'function' && ovPollMode()) return false;
+        try { return isViewerSession(); } catch(e){ return false; }
+      }
+      function ensureLibPlayers(){
+        libPlayersDemanded = true;
+        var asm = fbLibAsm;
+        if (asm && asm.attachPlayersPart){ try { asm.attachPlayersPart(); } catch(e){} }
+        /* The fresh registry must REPLACE what the cache holds
+           under the current stamp: while the part was deferred,
+           a library apply may have saved the cache-seeded players
+           under a newer libAt — resetting the saved stamp lets
+           the next apply write the real ones over them. */
+        libCacheSavedAt = 0;
+      }
+      function ensureHistorySync(){
+        histDemanded = true;
+        if (!histLazyCap) return;
+        histLazyCap = false;
+        if (!fbHistRef) return;
+        try { attachHistQueryListeners(); } catch(e){}
+        try { reconcileHistoryKeys(); } catch(e){}
+      }
+      function ensureSessionListener(){
+        if (fbSessionRef || !fbApp) return;
+        if (typeof ovPollMode === 'function' && ovPollMode()) return;
+        try { attachSessionListener(); } catch(e){}
+      }
+      function releaseViewerSessionListener(){
+        if (fbSessionHold || !viewerLazyMode()) return;
+        if (fbSessionRef){ try { fbSessionRef.off(); } catch(e){} fbSessionRef = null; }
+      }
+      function ensureFullSync(){
+        fbSessionHold = true;
+        libPlayersDemanded = true;
+        histDemanded = true;
+        try { ensureLibPlayers(); } catch(e){}
+        try { ensureHistorySync(); } catch(e){}
+        try { ensureSessionListener(); } catch(e){}
+        if (!fbAdminRef){ try { attachAdminsListener(); } catch(e){} }
+      }
       function libCacheSave(payload){
         try {
           if (!payload || typeof payload.libAt !== 'number' || payload.libAt === libCacheSavedAt) return;
@@ -6901,7 +6969,7 @@
         applyColdFromRemote(payload);
       }
       function attachLibraryListeners(myLibRef){
-        var asm = { ref: myLibRef, top: {}, players: {}, teamLogos: {}, tournament: {}, applied: false, heavy: false, cacheGateAt: 0, attachHeavy: null };
+        var asm = { ref: myLibRef, top: {}, players: {}, teamLogos: {}, tournament: {}, applied: false, heavy: false, playersLive: false, cacheGateAt: 0, attachHeavy: null, attachPlayersPart: null };
         fbLibAsm = asm;
         fbArcState = { loaded: false, loading: false, lastTry: 0 };
         /* Seed the assembly from the device cache when its stamp
@@ -6950,17 +7018,33 @@
            parts are reassembled locally and fed to the same
            applyColdFromRemote the whole-node listener fed, so
            every reader of S sees the library exactly as before. */
+        function attachLibPart(pair){
+          var map = pair[1], ref = null;
+          try { ref = myLibRef.child(pair[0]); } catch(e){}
+          if (!ref) return;
+          ref.on('child_added', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
+          ref.on('child_changed', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
+          ref.on('child_removed', function(snap){ if (!guard()) return; delete map[snap.key]; scheduleLibApply(); }, denied);
+        }
+        /* The player registry on its own (v408): in a viewer
+           session it stays unattached — served from the device
+           cache — until a surface that reads it opens
+           (ensureLibPlayers, via setView / openPlayerProfile). */
+        asm.attachPlayersPart = function(){
+          if (asm.playersLive) return;
+          asm.playersLive = true;
+          attachLibPart(['players', asm.players]);
+        };
         asm.attachHeavy = function(){
           if (asm.heavy) return;
           asm.heavy = true;
-          [['players', asm.players], ['teamLogos', asm.teamLogos], ['tournament', asm.tournament]].forEach(function(pair){
-            var map = pair[1], ref = null;
-            try { ref = myLibRef.child(pair[0]); } catch(e){}
-            if (!ref) return;
-            ref.on('child_added', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
-            ref.on('child_changed', function(snap){ if (!guard()) return; noteDownload('liveLibrary', snap.val()); map[snap.key] = snap.val(); scheduleLibApply(); }, denied);
-            ref.on('child_removed', function(snap){ if (!guard()) return; delete map[snap.key]; scheduleLibApply(); }, denied);
-          });
+          attachLibPart(['teamLogos', asm.teamLogos]);
+          attachLibPart(['tournament', asm.tournament]);
+          /* v408: the logos and the open tournament are homepage
+             data, so they attach here as before; the player
+             registry follows only on the control side, or once
+             a viewer has opened a surface that reads it. */
+          if (!viewerLazyMode() || libPlayersDemanded) asm.attachPlayersPart();
         };
         if (!asm.cacheGateAt) asm.attachHeavy();
         /* A library that holds nothing at all fires no child
@@ -7182,6 +7266,10 @@
          older entry streams in through the same per-entry
          listeners. Nothing about history WRITES changes. */
       function loadFullHistory(){
+        /* v408: asking for the book IS the demand — a lazy
+           viewer session leaves keys-only mode here, so the
+           full sync below runs uncapped. */
+        try { ensureHistorySync(); } catch(e){}
         if (histFullLoaded) return;
         histFullLoaded = true;
         /* v381: the whole book may already be on this device,
@@ -21303,6 +21391,10 @@
       }
       function enterControlMode(){
         enterControlChrome();
+        /* v408: crossing to the control side lifts every
+           on-demand deferral at once — the control side holds
+           the full sync exactly as before. */
+        try { ensureFullSync(); } catch(e){}
         /* The control link opens the simple console home — three
            options (Start Single Match / Resume Scoring / Tournament),
            not the full scoring pad. */
@@ -21586,6 +21678,9 @@
         document.body.classList.remove('viewer-flow');
         document.body.classList.remove('link-viewer');
         document.body.classList.add('link-control');
+        /* v408: leaving viewer mode lifts every on-demand
+           deferral (see enterControlMode). */
+        try { ensureFullSync(); } catch(e){}
         setView('home');
       }
       /* The viewer home's "Enter Super Admin Mode" button (v291):
@@ -22288,12 +22383,21 @@
            every other pad and the Open Match page can say who is
            scoring; a read refusal (Rules not yet published) latches
            the no-lock fallback, exactly like the live slots. */
-        if (!ovPollMode()) attachSessionListener();
+        /* On-demand viewer reads (v408): a viewer session does
+           not hold the matchSessions stream from connect — it
+           attaches when the Open Match page opens
+           (ensureSessionListener, via setView) and drops again
+           when that page is left. The control side attaches
+           here exactly as before. */
+        if (!ovPollMode()){ if (!viewerLazyMode()) attachSessionListener(); }
         /* The admins registry (v273): a small node like the library,
            read up front so a signed-in admin's granted actions are
            in place from the first render. */
         if (fbAdminRef){ try{ fbAdminRef.off(); }catch(e){} fbAdminRef = null; }
-        if (!ovPollMode()) attachAdminsListener();
+        /* v408: a signed-out viewer session defers the admins
+           registry too — it attaches when an account signs in
+           (see onAuthStateChanged) or the control side opens. */
+        if (!ovPollMode()){ if (!viewerLazyMode() || authUser) attachAdminsListener(); }
         /* Permanent history lives at its own path, matchHistory —
            separate from the live match, so a New Match reset of
            liveMatch can never touch it. Everyone reads it (viewers
@@ -22327,6 +22431,24 @@
         histSyncedOnce = false;
         fbHistRef = myAppForSecondary.database().ref('matchHistory');
         var myHistRef = fbHistRef;
+        /* On-demand viewer reads (v408, gap closed v409): a
+           viewer session that has not opened a History surface
+           yet runs the KEY reconciliation only — the shallow
+           key set confirms the device cache (and drops what the
+           server no longer holds) without downloading a single
+           entry: reconcileHistoryKeys fetches ZERO entries
+           while histLazyCap stands. The per-entry listeners
+           attach when a History surface is opened
+           (ensureHistorySync, via setView) or the control side
+           takes over. The control side attaches here exactly
+           as before. */
+        if (viewerLazyMode() && !histDemanded){
+          histLazyCap = true;
+          reconcileHistoryKeys();
+          setTimeout(function(){ if (fbHistRef === myHistRef && histLazyCap && !histSyncAttempted){ histSyncAttempted = true; histSyncedOnce = true; try { renderHistory(); } catch(e){} try { renderLiveHome(); } catch(e){} } }, 8000);
+          return;
+        }
+        histLazyCap = false;
         /* Per-entry listeners (v204): the old whole-history 'value'
            listener re-downloaded EVERY archived match whenever ONE
            match was filed, edited or deleted — and the record book
@@ -22649,6 +22771,11 @@
                  the first load instead of waiting for the full
                  registry to attach (fetchOwnProfile). */
               try { fetchOwnProfile(); } catch(e){}
+              /* v408: a viewer session that deferred the admins
+                 registry at connect attaches it now that an
+                 account is here — a granted admin works from the
+                 viewer app, so their grants must land. */
+              if (!fbAdminRef){ try { attachAdminsListener(); } catch(e){} }
               /* The scoring-session read needs a signed-in account:
                  a listener refused while signed out is retried now
                  that there is one (v298). */
@@ -24908,7 +25035,36 @@
                dropped. */
             try { renderLiveHome(); } catch(e){}
           }
+          function settledLazy(){
+            /* v409: keys-only mode has downloaded ZERO entries
+               and the key set is known, but the book is NOT
+               complete on this device — histCacheVerified stays
+               false, so loadFullHistory still fetches the book
+               when it is asked, instead of trusting a partial
+               book. Entries already in the device cache were
+               confirmed from the key set above with no download;
+               entries not yet cached wait for a History surface
+               to be opened. */
+            histReconcileBusy = false;
+            saveHistLocal();
+            try { renderHistory(); } catch(e){}
+            try { renderLiveHome(); } catch(e){}
+          }
           if (!missing.length){ verified(); return; }
+          /* v409 — the gap closed to ZERO: while a viewer
+             session is in keys-only mode (no History surface
+             opened yet), NO missing entry is fetched at all —
+             not even the newest window. A fresh viewer's phone
+             therefore downloads zero History entries on entry,
+             however many the server holds; the homepage shows
+             what its own data carries (the live list, the
+             library and lastFinishedSingle), and the cached
+             book, confirmed from the key set above, shows from
+             cache with no download. The full fetch below runs
+             only once a History surface is opened
+             (ensureHistorySync lifts histLazyCap first) or on
+             the control side, exactly as before. */
+          if (histLazyCap){ settledLazy(); return; }
           if (missing.length > 3 && fbHistRef){
             fbHistRef.once('value').then(function(snap){
               noteDownload('matchHistory', snap.val());
@@ -24920,12 +25076,12 @@
           }
           var left = missing.length;
           missing.forEach(function(id){
-            if (!fbHistRef){ if (--left <= 0) verified(); return; }
+            if (!fbHistRef){ if (--left <= 0){ verified(); } return; }
             fbHistRef.child(id).once('value').then(function(snap){
               var v = snap.val();
               if (v && typeof v === 'object'){ noteDownload('matchHistory', v); histChildUpsert(id, v); }
-              if (--left <= 0) verified();
-            }).catch(function(){ if (--left <= 0) verified(); });
+              if (--left <= 0){ verified(); }
+            }).catch(function(){ if (--left <= 0){ verified(); } });
           });
         }).catch(function(){
           /* H3 fix (v386): a failed key read is an attempt, not a
@@ -25010,14 +25166,19 @@
              alongside it; once the full book has been loaded on
              demand, the authoritative full merge runs as before. */
           histFbError = '';
-          if (histFullLoaded && histQueryFull){
-            fbHistRef.once('value').then(function(snap){ noteDownload('matchHistory', snap.val()); mergeRemoteHistory(snap.val()); }).catch(function(){});
-          } else {
-            fbHistRef.orderByKey().limitToLast(HIST_WINDOW).once('value').then(function(snap){
-              var v = snap.val();
-              noteDownload('matchHistory', v);
-              if (v && typeof v === 'object') Object.keys(v).forEach(function(id){ histChildUpsert(id, v[id]); });
-            }).catch(function(){});
+          /* v409: a lazy viewer session re-checks keys only on
+             return (the reconcile below) — no History entry is
+             re-read at all until a History surface is opened. */
+          if (!histLazyCap){
+            if (histFullLoaded && histQueryFull){
+              fbHistRef.once('value').then(function(snap){ noteDownload('matchHistory', snap.val()); mergeRemoteHistory(snap.val()); }).catch(function(){});
+            } else {
+              fbHistRef.orderByKey().limitToLast(HIST_WINDOW).once('value').then(function(snap){
+                var v = snap.val();
+                noteDownload('matchHistory', v);
+                if (v && typeof v === 'object') Object.keys(v).forEach(function(id){ histChildUpsert(id, v[id]); });
+              }).catch(function(){});
+            }
           }
           reconcileHistoryKeys();
           flushHistoryPending();
@@ -25435,6 +25596,9 @@
            opening one is the click that loads the older matches
            on demand (v379). */
         try { loadFullHistory(); } catch(e){}
+        /* v408: a profile reads the player registry too — its
+           opening is the demand that attaches that part. */
+        try { ensureLibPlayers(); } catch(e){}
         profileCtx = { team: team || '', name: name, pid: pid || lookupPlayerId(team || '', name) || '' };
         pfDirty = false; pfPhotoDraft = null; pfEditOpen = false;
         var em = $('pfEditModal'); if (em) em.classList.remove('show');
@@ -38078,6 +38242,17 @@
         document.querySelectorAll('.view').forEach(function(el){ el.classList.remove('show'); });
         var target = $('view-'+v);
         if (target) target.classList.add('show');
+        /* On-demand reads (v408): in a viewer session, opening a
+           part is what fetches its data — the History listeners
+           for the History / Search / All Matches pages, the
+           player registry for the surfaces that read it, the
+           scoring-session stream for the Open Match page — and
+           leaving the Open Match page drops that stream again.
+           Every call is a no-op once its part is attached, and
+           on the control side, which already holds everything. */
+        if (v==='history' || v==='search' || v==='allmatches'){ try { ensureHistorySync(); } catch(e){} }
+        if (v==='search' || v==='scoreboard' || v==='teampage' || v==='tournament' || v==='myteams' || v==='openmatch'){ try { ensureLibPlayers(); } catch(e){} }
+        if (v==='openmatch'){ try { ensureSessionListener(); } catch(e){} } else { try { releaseViewerSessionListener(); } catch(e){} }
         if (v==='history'){ try { syncHistBackLabel(); } catch(e){} try { setHistTab('home'); } catch(e){} try { renderHistory(); } catch(e){} }
         if (v==='admins'){ try { renderSuperAdminCard(); } catch(e){} }
         if (v==='adminlist'){ try { renderAdminList(); } catch(e){} }
