@@ -5469,7 +5469,7 @@
          published build (this build: the one after v96). The update
          checker below re-fetches the served page and compares its
          stamp against this one to spot a newer published build. */
-      var APP_VERSION = 'v406';
+      var APP_VERSION = 'v407';
       var bc = null;
       try { bc = new BroadcastChannel('live-cricket-score-v1'); } catch(e) { bc = null; }
 
@@ -7595,7 +7595,82 @@
           else fbLibAsm.top.tournamentsArchive = deep(payload.tournamentsArchive);
         } catch(e){}
       }
-      /* ---------- library merge-guard (v400) ----------
+      /* ---------- command-only library writes (v407) ----------
+         The owner's rule, stated 2026-12-08: nothing on the server
+         is deleted or modified without permission; when the admin
+         commands a change, exactly that change updates on the
+         server; nothing adds or removes itself; and of the
+         library, only the part this app actually writes is
+         updated — everything else stays untouched. Three
+         mechanisms below enforce it at the one place every
+         library change must pass — the write itself:
+         1. PARTIAL WRITES (libWriteLibrary): the library node is
+            never set() whole again. Each write is an update()
+            carrying ONLY the top-level parts whose content
+            actually differs from the library the server currently
+            holds (plus the libAt stamp). A part this session did
+            not change is not sent at all, so no write can touch
+            it — not even with an identical copy.
+         2. OMISSION-PROOF GUARD (libGuardMergePayload, extended
+            from v400): inside a part that IS written, an entry
+            the server holds but the outgoing copy lacks — a
+            player, a Player ID mapping, a team logo, a Team ID
+            registry entry, an archived tournament — is restored
+            from the server's fresh copy before the write lands.
+            A stale or half-loaded session therefore cannot drop
+            ANY entry by omission (the exact hole the two team
+            logos fell through: v400 filled blank FIELDS but a
+            missing KEY was invisible to it). The one exception is
+            an entry the admin explicitly deleted in THIS session
+            through its confirm-gated delete control — those
+            deletions are recorded in the intent ledger below as
+            they happen, and only they are allowed to land.
+         3. INTENT LEDGER (fbLibIntent): the same ledger records
+            fields the admin deliberately CLEARED through an edit
+            screen (a removed banner, an honours pick set back to
+            Automatic, a profile field saved empty, a removed
+            photo), so the v400 blank-fill guard never refills a
+            value the admin commanded empty. Fills and restores
+            apply only where no command was given — silence is
+            never treated as permission, and a command is never
+            second-guessed.
+         Automatic self-repair is bound by the same rule: the
+         repair suite (repairMatchAttribution and everything it
+         drives, including the library self-heal) no longer runs
+         on its own — see the gate there. Add-only derivations
+         that can never alter or drop an existing record (the
+         Team ID registry backfill, the legacy logo fold) are
+         untouched: they only index what the state already holds,
+         and they reach the server solely inside a part a
+         commanded write already carries. */
+      var fbLibIntent = { drops: { players: {}, playerIds: {}, teamLogos: {}, teamRegistry: {}, tournamentsArchive: {} }, clears: {} };
+      function libNoteExplicitDrop(coll, key){
+        if (key == null || key === '') return;
+        try { if (fbLibIntent.drops[coll]) fbLibIntent.drops[coll][String(key)] = 1; } catch(e){}
+      }
+      function libDropNoted(coll, key){
+        if (key == null || key === '') return false;
+        try { return !!fbLibIntent.drops[coll][String(key)]; } catch(e){ return false; }
+      }
+      function libNoteExplicitClear(path){ if (path) fbLibIntent.clears[path] = 1; }
+      function libClearNoted(path){ return !!fbLibIntent.clears[path]; }
+      /* A team logo entry's identity, the same way the guard and
+         the Remove Logo control both resolve it: the Team ID when
+         the entry carries one, else the team name. */
+      function libLogoKey(e){
+        if (!e) return '';
+        if (e.id) return 'id:' + e.id;
+        if (e.t) return 't:' + String(e.t).toLowerCase();
+        return '';
+      }
+      /* The library the server held at the last guarded read —
+         the diff base for partial writes (see libWriteLibrary).
+         Null when no fresh read has landed this connection, in
+         which case the last confirmed library (fbColdState) is
+         the base, and failing both, every part is written (the
+         first seed). */
+      var fbLibSrvSnap = null;
+      /* ---------- library merge-guard (v400, extended v407) ----------
          WHY: on 2026-12-03 a stale session — signed in, but holding
          an old, half-empty copy of the library — published that copy
          whole over liveLibrary, and in one write the server lost
@@ -7621,29 +7696,71 @@
          non-empty server list, and an archived tournament this
          session never loaded (the archive loads lazily — see
          fbArcState) cannot be dropped by its write at all.
-         Everything else in the payload — every real edit, addition
-         and record deletion — lands exactly as before; the guard
-         only fills blanks the server can fill. If the fresh read
-         itself fails, the write goes ahead unmerged rather than
-         stranding a real edit. */
+         (v407 extends this from blank values to missing entries
+         and binds both to the intent ledger — see the v407 block
+         above: an omitted entry is restored and a blank is
+         filled UNLESS the admin commanded exactly that removal
+         or clearing in this session, in which case the command
+         lands as given.) If the fresh read itself fails, the
+         write goes ahead unmerged rather than stranding a real
+         edit. */
       function libGuardFillStr(obj, key, srv){
         if (!obj || !srv) return;
         if ((obj[key] == null || obj[key] === '') && typeof srv[key] === 'string' && srv[key]) obj[key] = srv[key];
       }
-      function libGuardMergeTournament(tn, srv){
+      /* v407: a fill is skipped when the admin deliberately
+         cleared this very field in this session (intent ledger) —
+         a commanded empty value is a command, and the guard never
+         overrules it. clearPath is the ledger key for the field,
+         or '' when no command can target it. */
+      function libGuardFillStrUnlessCleared(obj, key, srv, clearPath){
+        if (clearPath && libClearNoted(clearPath)) return;
+        libGuardFillStr(obj, key, srv);
+      }
+      /* prefix identifies WHICH tournament copy is being merged —
+         'tournament' for the current one, 'archive:<id>' for an
+         archived one — so a banner / honours clear commanded on
+         one copy is honoured for that copy only. */
+      function libGuardMergeTournament(tn, srv, prefix){
         if (!tn || !srv || typeof tn !== 'object' || typeof srv !== 'object') return;
-        libGuardFillStr(tn, 'banner', srv);
+        libGuardFillStrUnlessCleared(tn, 'banner', srv, prefix ? (prefix + ':banner') : '');
         if (srv.honours && typeof srv.honours === 'object'){
           if (!tn.honours || typeof tn.honours !== 'object' || Array.isArray(tn.honours)) tn.honours = {};
-          ['winner','runner','player','playerTeam'].forEach(function(k){ libGuardFillStr(tn.honours, k, srv.honours); });
+          ['winner','runner','player','playerTeam'].forEach(function(k){ libGuardFillStrUnlessCleared(tn.honours, k, srv.honours, prefix ? (prefix + ':honours.' + k) : ''); });
         }
+      }
+      /* v407 omission restore for an ID-keyed collection: every
+         entry the server holds whose ID the outgoing copy lacks
+         is appended back from the server's copy — UNLESS the
+         admin explicitly deleted that entry in this session
+         (intent ledger). Returns nothing; mutates payloadList.
+         A session whose copy simply never contained the entry
+         (stale, half-loaded, restored from an old backup) thus
+         republishes it instead of silently erasing it, which is
+         exactly how the two team logos were lost. */
+      function libGuardRestoreMissing(payloadList, serverList, coll){
+        if (!Array.isArray(payloadList) || !Array.isArray(serverList)) return;
+        var have = {};
+        payloadList.forEach(function(e){ if (e && e.id != null) have[String(e.id)] = 1; });
+        serverList.forEach(function(e){
+          if (!e || e.id == null) return;
+          var k = String(e.id);
+          if (have[k] || libDropNoted(coll, k)) return;
+          have[k] = 1;
+          payloadList.push(deep(e));
+        });
       }
       function libGuardMergePayload(payload, serverLib){
         if (!payload || !serverLib || typeof serverLib !== 'object') return payload;
         try {
           /* players: matched by Player ID — a stale copy's blank
-             profile fields take the server's values; an empty
-             outgoing registry never replaces the server's. */
+             profile fields take the server's values (unless the
+             admin saved that field empty in this session — a
+             commanded clear stands); an empty outgoing registry
+             never replaces the server's; and (v407) a player the
+             outgoing copy omits entirely is restored from the
+             server's copy, unless the admin deleted that profile
+             in this session through Delete Profile. */
           if (Array.isArray(serverLib.players) && serverLib.players.length){
             if (!Array.isArray(payload.players) || !payload.players.length){
               payload.players = deep(serverLib.players);
@@ -7653,23 +7770,65 @@
               payload.players.forEach(function(p){
                 var s = (p && p.id) ? sp[p.id] : null;
                 if (!s) return;
-                ['photo','email','nickname','role','jersey'].forEach(function(k){ libGuardFillStr(p, k, s); });
+                ['photo','email','nickname','role','jersey'].forEach(function(k){ libGuardFillStrUnlessCleared(p, k, s, 'player:' + p.id + ':' + k); });
+              });
+              libGuardRestoreMissing(payload.players, serverLib.players, 'players');
+            }
+          }
+          /* Player ID mappings ride with the registry: the same
+             omission rule — a mapping this session never held is
+             restored, one it explicitly deleted (with its
+             profile) is not. */
+          if (Array.isArray(serverLib.playerIds) && serverLib.playerIds.length
+              && Array.isArray(payload.playerIds) && payload.playerIds.length){
+            libGuardRestoreMissing(payload.playerIds, serverLib.playerIds, 'playerIds');
+          }
+          /* team logos: an empty outgoing store never replaces
+             the server's logos; and (v407) a logo entry the
+             outgoing copy omits — the precise failure that lost
+             the BANGLADESH BANK and Sundarban Gas Field logos —
+             is restored from the server's copy, unless the admin
+             removed that logo in this session through the Remove
+             Logo control (purgeTeamLogo records the drop). */
+          if (Array.isArray(serverLib.teamLogos) && serverLib.teamLogos.length){
+            if (!Array.isArray(payload.teamLogos) || !payload.teamLogos.length){
+              payload.teamLogos = deep(serverLib.teamLogos);
+            } else {
+              var haveLogo = {};
+              payload.teamLogos.forEach(function(e){ var k = libLogoKey(e); if (k) haveLogo[k] = 1; });
+              serverLib.teamLogos.forEach(function(e){
+                var k = libLogoKey(e);
+                if (!k || haveLogo[k]) return;
+                if (libDropNoted('teamLogos', k)) return;
+                /* The same logo under its other identity (an entry
+                   keyed by name on one side, by Team ID on the
+                   other) is a match too, never a duplicate. */
+                var alt = (e.id && e.t) ? ((k.indexOf('id:') === 0) ? ('t:' + String(e.t).toLowerCase()) : ('id:' + e.id)) : '';
+                if (alt && (haveLogo[alt] || libDropNoted('teamLogos', alt))) return;
+                haveLogo[k] = 1;
+                payload.teamLogos.push(deep(e));
               });
             }
           }
-          /* team logos: an empty outgoing store never replaces
-             the server's logos. */
-          if (Array.isArray(serverLib.teamLogos) && serverLib.teamLogos.length
-              && (!Array.isArray(payload.teamLogos) || !payload.teamLogos.length)){
-            payload.teamLogos = deep(serverLib.teamLogos);
+          /* the Team ID registry is permanent (IDs are never
+             re-minted): an entry the outgoing copy omits is
+             restored the same way. */
+          if (Array.isArray(serverLib.teamRegistry) && serverLib.teamRegistry.length
+              && Array.isArray(payload.teamRegistry) && payload.teamRegistry.length){
+            libGuardRestoreMissing(payload.teamRegistry, serverLib.teamRegistry, 'teamRegistry');
           }
           /* the current tournament's banner + honours */
-          if (payload.tournament && serverLib.tournament) libGuardMergeTournament(payload.tournament, serverLib.tournament);
+          if (payload.tournament && serverLib.tournament) libGuardMergeTournament(payload.tournament, serverLib.tournament, 'tournament');
           /* the archive: entries matched by archive ID. A loaded
              entry's blank banner / honours take the server's
-             values; an entry this session never loaded stays the
-             server's copy; an empty outgoing archive never
-             replaces the server's. */
+             values; an empty outgoing archive never replaces the
+             server's; and (v407) an entry the outgoing copy omits
+             is restored whether or not this session ever loaded
+             the archive — the v400 rule restored it only while
+             the archive was unloaded, which left a loaded-but-
+             stale session able to drop one. Only a tournament
+             the admin deleted in this session (either delete
+             control records the drop) stays deleted. */
           if (Array.isArray(serverLib.tournamentsArchive) && serverLib.tournamentsArchive.length){
             if (!Array.isArray(payload.tournamentsArchive) || !payload.tournamentsArchive.length){
               payload.tournamentsArchive = deep(serverLib.tournamentsArchive);
@@ -7681,11 +7840,11 @@
                 if (!a || !a.id) return;
                 seenArc[a.id] = 1;
                 var s = sa[a.id];
-                if (s) libGuardMergeTournament(a.data || a, s.data || s);
+                if (s) libGuardMergeTournament(a.data || a, s.data || s, 'archive:' + a.id);
               });
-              if (!fbArcState.loaded){
-                serverLib.tournamentsArchive.forEach(function(a){ if (a && a.id && !seenArc[a.id]) payload.tournamentsArchive.push(deep(a)); });
-              }
+              serverLib.tournamentsArchive.forEach(function(a){
+                if (a && a.id && !seenArc[a.id] && !libDropNoted('tournamentsArchive', a.id)) payload.tournamentsArchive.push(deep(a));
+              });
             }
           }
         } catch(e){}
@@ -7696,12 +7855,50 @@
          payload to write — merged when the read landed, the bare
          payload when it did not. */
       function libGuardedPayload(payload){
+        fbLibSrvSnap = null;
         if (!fbLibRef || fbLibDenied) return Promise.resolve(payload);
         return fbLibRef.once('value').then(function(snap){
           var srv = snap ? snap.val() : null;
           if (srv) noteDownload('liveLibrary', srv);
+          /* The fresh server library is also the diff base for
+             the partial write that follows (libWriteLibrary):
+             a part identical to it is not sent at all. */
+          fbLibSrvSnap = srv ? deep(srv) : null;
           return libGuardMergePayload(payload, srv);
         }).catch(function(){ return payload; });
+      }
+      /* ---------- partial library write (v407) ----------
+         The write half of the command-only rule: the merged
+         payload is compared, part by part, against the library
+         the server currently holds (the guarded read's fresh
+         snapshot, else the last confirmed library), and ONLY
+         the parts that actually differ go out — as one update()
+         on the library node, with the libAt stamp. A part that
+         did not change is never sent, so it cannot be modified,
+         reordered or dropped by this write; a payload key the
+         state does not carry at all is likewise left exactly as
+         the server holds it. When nothing differs, nothing is
+         written — the promise simply resolves. Rejects exactly
+         like the set() it replaces, so both callers keep their
+         permission-denied legacy fallback unchanged. */
+      function libPartsEqual(a, b){
+        try { return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b); } catch(e){ return false; }
+      }
+      function libWriteLibrary(merged){
+        if (!fbLibRef) return Promise.reject(new Error('Library node unavailable'));
+        var base = fbLibSrvSnap || fbColdState || null;
+        var updates = {};
+        var keys = {};
+        COLD_KEYS.forEach(function(k){ keys[k] = 1; });
+        Object.keys(merged || {}).forEach(function(k){ if (k !== 'libAt') keys[k] = 1; });
+        Object.keys(keys).forEach(function(k){
+          if (!merged || merged[k] === undefined) return;   /* a part this payload does not carry is never touched */
+          var bv = base ? base[k] : undefined;
+          if (!libPartsEqual(merged[k], bv)) updates[k] = merged[k];
+        });
+        if (!Object.keys(updates).length) return Promise.resolve();
+        updates.libAt = (merged && typeof merged.libAt === 'number') ? merged.libAt : Date.now();
+        return fbLibRef.update(updates);
       }
       function pushLibraryIfChanged(){
         if (!fbLibRef || fbLibDenied) return Promise.resolve(false);
@@ -7722,7 +7919,11 @@
            of the write then brings the guarded values into S
            itself, and no later push can re-blank them. */
         return libGuardedPayload(payload).then(function(merged){
-          return fbLibRef.set(merged).then(function(){
+          /* v407: partial write — only the parts that changed
+             reach the server (see libWriteLibrary); the merged
+             payload is still what this session's signature and
+             confirmed state adopt, exactly as with the old set. */
+          return libWriteLibrary(merged).then(function(){
             fbColdHash = coldHashOf(coldPartOf(merged));
             fbColdState = deep(merged);
             libAsmNoteLocalWrite(merged);
@@ -7776,7 +7977,11 @@
            either. The permission fallback below is unchanged: it
            still answers the LIBRARY write's rejection. */
         return libGuardedPayload(payload).then(function(merged){
-          return fbLibRef.set(merged).then(function(){
+          /* v407: partial write here too (see libWriteLibrary) —
+             a seed, re-sync or delete publish updates only the
+             library parts it actually changes; every other part
+             of the server's library stays untouched. */
+          return libWriteLibrary(merged).then(function(){
             fbColdHash = coldHashOf(coldPartOf(merged));
             fbColdState = deep(merged);
             libAsmNoteLocalWrite(merged);
@@ -15951,6 +16156,28 @@
          (histEntrySyncable); result moves happen only on the
          control side, never in a viewer session. */
       function repairMatchAttribution(){
+        /* ---------- v407: automatic repair no longer runs ----------
+           The owner's rule (2026-12-08): nothing on the server
+           deletes, modifies, adds or removes itself — a change
+           lands only when the admin commands it. This suite (and
+           everything it drives: the History info-field repair,
+           the orphaned / abandoned result repairs, the missing-
+           tournament restore and the library self-heal) used to
+           rewrite tournament attribution, History fields and
+           library honours on its own and publish the result
+           without any command. That self-modification is now
+           switched off: the function returns at once, and every
+           caller (load, History sync, archive load) is a no-op.
+           The losses these repairs cleaned up after are instead
+           prevented at the write itself — partial library writes
+           plus the omission-proof guard (see libWriteLibrary /
+           libGuardMergePayload) mean a write can no longer drop
+           or blank anything the admin did not command — and any
+           correction the records still need is made by the admin
+           through the normal edit screens, whose saves are the
+           commands that publish it. The body below is kept for
+           reference and is unreachable. */
+        return;
         if (!S || typeof HIST === 'undefined' || !HIST) return;
         /* While a tournament is being viewed by ID (v226), the
            on-screen tournament is a copy of one that also sits in
@@ -18940,6 +19167,13 @@
         if (!name) return;
         var id = '';
         try { id = teamIdFor(name); } catch(e){}
+        /* v407: Remove Logo is an explicit, confirmed command —
+           record the drop in the intent ledger (under both of the
+           entry's identities) so the library guard lets this logo
+           leave the server instead of restoring it as an
+           uncommanded omission. */
+        if (id) libNoteExplicitDrop('teamLogos', 'id:' + id);
+        libNoteExplicitDrop('teamLogos', 't:' + String(name).toLowerCase());
         var lower = String(name).toLowerCase();
         function isIt(e){ return !!e && ((id && e.id === id) || (e.t && (e.t === name || String(e.t).toLowerCase() === lower))); }
         if (Array.isArray(S.teamLogos)) S.teamLogos = S.teamLogos.filter(function(e){ return !isIt(e); });
@@ -19123,6 +19357,12 @@
           'The banner image will be removed and the standard tournament header will be shown instead. This cannot be undone.',
           function(){
             normalizeTournament();
+            /* v407: a confirmed clear — record it so the library
+               guard does not refill the banner from the server's
+               copy (in view mode the copy being edited is the
+               archived one, so the clear is recorded against its
+               archive slot). */
+            libNoteExplicitClear((tnViewCtx ? ('archive:' + tnViewCtx.arcId) : 'tournament') + ':banner');
             S.tournament.banner = '';
             commit('Tournament banner removed', true);
             toast('Banner removed — the standard tournament header is back');
@@ -19544,6 +19784,16 @@
           pName = tnWinnerPlayerList[Number(pv)].name;
         }
         S.tournament.honours = { winner: w || '', runner: r || '', player: pName, playerTeam: pTeam };
+        /* v407: a pick deliberately set back to Automatic is a
+           commanded clear — record each emptied field so the
+           library guard does not refill the old pick from the
+           server's copy (against the archive slot when this page
+           is editing an archived tournament in view mode). */
+        var honPrefix = (tnViewCtx ? ('archive:' + tnViewCtx.arcId) : 'tournament') + ':honours.';
+        if (!w) libNoteExplicitClear(honPrefix + 'winner');
+        if (!r) libNoteExplicitClear(honPrefix + 'runner');
+        if (!pName) libNoteExplicitClear(honPrefix + 'player');
+        if (!pTeam) libNoteExplicitClear(honPrefix + 'playerTeam');
         commit('Tournament honours saved', true);
         toast('✓ Saved — the Home podium now shows your picks');
         closeTnWinner();
@@ -25506,6 +25756,17 @@
         }
         if (newNick) setNickname(team, newName, newNick);
         if (pfPhotoDraft !== null) person.photo = pfPhotoDraft;
+        /* v407: a field this save deliberately leaves empty is a
+           commanded clear — record it in the intent ledger so the
+           library guard does not refill it from the server's
+           copy. The photo counts only when its draft was touched
+           (Remove Photo, or a new pick): an untouched draft is no
+           command about the photo at all. */
+        if (!person.email) libNoteExplicitClear('player:' + pid + ':email');
+        if (!person.nickname) libNoteExplicitClear('player:' + pid + ':nickname');
+        if (!person.role) libNoteExplicitClear('player:' + pid + ':role');
+        if (!person.jersey) libNoteExplicitClear('player:' + pid + ':jersey');
+        if (pfPhotoDraft !== null && !person.photo) libNoteExplicitClear('player:' + pid + ':photo');
         setPlayerMapping(team, newName, pid);
         profileCtx = { team: team, name: newName, pid: pid };
         pfDirty = false; pfPhotoDraft = null;
@@ -25558,6 +25819,13 @@
       }
       function deletePlayerEverywhere(pid, name, ctxTeam){
         ensurePlayerArrays();
+        /* v407: this deletion is the admin's explicit, confirmed
+           command — record it in the intent ledger so the library
+           guard lets the record (and its ID mapping) actually
+           leave the server instead of restoring them as an
+           uncommanded omission. */
+        libNoteExplicitDrop('players', pid);
+        libNoteExplicitDrop('playerIds', pid);
         /* Decide belonging FIRST, while the registry and mappings
            still carry the player — the removals below rewrite those
            very mappings (same rule as renamePlayerEverywhere). An
@@ -37433,7 +37701,7 @@
               saveHistLocal();
               if (fbDelRef){ fbDelRef.child(liveId).set({ at: parseInt(liveId, 10) || 1 }).catch(function(){ scheduleHistoryRetry(); }); }
             }
-            if (tn.id) S.tournamentsArchive = tournamentsArchive().filter(function(a){ return a.id !== tn.id; });
+            if (tn.id){ libNoteExplicitDrop('tournamentsArchive', tn.id); S.tournamentsArchive = tournamentsArchive().filter(function(a){ return a.id !== tn.id; }); }
             S.tournament = emptyTournamentState();
             commit('Tournament deleted', true);
             if (liveBelongs){ try { clearLiveMatchForDeletedHistory(liveId); } catch(e){} }
@@ -37468,6 +37736,10 @@
             if (!tnObj.id) tnObj.id = id;
             if (!tnObj.name && entry.name) tnObj.name = entry.name;
             var ids = runTournamentDeleteCascade(tnObj, false);
+            /* v407: a confirmed delete command — the intent ledger
+               lets this archive entry leave the server instead of
+               being restored as an uncommanded omission. */
+            libNoteExplicitDrop('tournamentsArchive', id);
             S.tournamentsArchive = tournamentsArchive().filter(function(a){ return a.id !== id; });
             var liveId = String(S.matchId);
             if (ids[liveId]){
